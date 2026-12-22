@@ -1,8 +1,8 @@
 {
     "display_name": "正文重写 · 流水线预生成版",
     "author": "wujimol (Pipeline Edition)",
-    "version": "4.3.0",
-    "description": "流水线预生成重写 v4.3.0：新增「玩家世界书/人设/预设主权优先」防互搏机制与自适应去AI味审稿库；内置在线更新、防双开冲突与TauriTavern兼容。",
+    "version": "4.3.1",
+    "description": "流水线预生成重写 v4.3.1：全内置意见新增玩家主权优先的 NSFW 专项打磨（防体位崩坏与逻辑错乱、增强画面与情欲张力）；内置一键更新与防双开冲突。",
     "homePage": "https://github.com/dawdafss/SillyTavern-Auto-Rewrite-Pipeline",
     "loading_order": 15,
     "requires": [],
