@@ -1,8 +1,8 @@
 {
     "display_name": "正文重写 · 流水线预生成版",
     "author": "wujimol (Pipeline Edition)",
-    "version": "4.3.1",
-    "description": "流水线预生成重写 v4.3.1：全内置意见新增玩家主权优先的 NSFW 专项打磨（防体位崩坏与逻辑错乱、增强画面与情欲张力）；内置一键更新与防双开冲突。",
+    "version": "4.3.2",
+    "description": "流水线预生成重写 v4.3.2：全内置意见新增「防全知信息边界（含原创/同人时间点/传闻口吻/抢话User防开天眼）」与「防刻板印象（性格+情景+情绪/抢话User严守Persona）」。",
     "homePage": "https://github.com/dawdafss/SillyTavern-Auto-Rewrite-Pipeline",
     "loading_order": 15,
     "requires": [],
