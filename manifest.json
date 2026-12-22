@@ -1,0 +1,16 @@
+{
+    "display_name": "正文重写 · 流水线预生成版",
+    "author": "wujimol (Pipeline Edition)",
+    "version": "4.0.0",
+    "description": "流水线预生成重写：单次请求同步完成本轮审稿修订与下轮初稿后台预演（1次消耗·1倍体感等待）；支持草稿检视微调、修改意见仓库、MVU变量保护与手动单楼同楼重写。",
+    "homePage": "https://github.com/dawdafss/SillyTavern-Auto-Rewrite-Pipeline",
+    "loading_order": 15,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "hooks": {
+        "enable": "enable",
+        "disable": "disable"
+    }
+}
