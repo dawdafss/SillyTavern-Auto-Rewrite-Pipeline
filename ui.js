@@ -256,7 +256,8 @@ const MAX_TOKENS_OPTIONS = [
 ];
 
 export function createRewriteUI({
-    getSettings, getView, onVersions, getRouting, onRoute, onRefreshModels,
+    getSettings, getView, getUpdateState, onCheckUpdate, onPerformUpdate,
+    onVersions, getRouting, onRoute, onRefreshModels,
     onMainProfile, onMainModel, onRefreshMainModels, onAuto, onQuickChange,
     onLibraryChange, onRewrite, onJump, onSaveNextDraft, onMutation,
 }) {
@@ -335,7 +336,26 @@ export function createRewriteUI({
         root.className = 'auto-rewrite-controls';
         const seq = ++formSequence;
         root.dataset.formId = String(seq);
-        root.innerHTML = `<label class="auto-rewrite-setting-toggle"><span><b data-auto-title>开启流水线预生成重写</b></span><input type="checkbox" data-auto></label>
+        root.innerHTML = `<section class="auto-rewrite-update-card" data-update-card data-state="idle" aria-label="插件版本与在线更新">
+                <div class="auto-rewrite-update-info">
+                    <span class="auto-rewrite-update-icon" data-update-icon><i class="fa-solid fa-code-branch" aria-hidden="true"></i></span>
+                    <div class="auto-rewrite-update-text">
+                        <div class="auto-rewrite-update-title">
+                            <b data-update-headline>正文重写 · 流水线版</b>
+                            <span class="auto-rewrite-version-pill" data-version-pill>v4.2.1</span>
+                            <span class="auto-rewrite-update-new-pill" data-remote-pill hidden></span>
+                        </div>
+                        <small data-update-message>正在检查版本状态…</small>
+                    </div>
+                </div>
+                <div class="auto-rewrite-update-actions">
+                    <button type="button" class="auto-rewrite-update-primary" data-do-update hidden><i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i><span>一键更新</span></button>
+                    <a class="auto-rewrite-update-link is-zip" data-zip-link href="https://github.com/dawdafss/SillyTavern-Auto-Rewrite-Pipeline/archive/refs/heads/main.zip" target="_blank" rel="noopener noreferrer" hidden><i class="fa-solid fa-file-zipper" aria-hidden="true"></i><span>下载最新ZIP</span></a>
+                    <button type="button" class="auto-rewrite-icon-button" data-check-update title="检查是否有新版本" aria-label="检查更新"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></button>
+                    <a class="auto-rewrite-update-link is-icon" data-repo-link href="https://github.com/dawdafss/SillyTavern-Auto-Rewrite-Pipeline" target="_blank" rel="noopener noreferrer" title="打开 GitHub 仓库主页" aria-label="GitHub 仓库"><i class="fa-brands fa-github" aria-hidden="true"></i></a>
+                </div>
+            </section>
+            <label class="auto-rewrite-setting-toggle"><span><b data-auto-title>开启流水线预生成重写</b></span><input type="checkbox" data-auto></label>
             <section class="auto-rewrite-preset-card auto-rewrite-pipeline-card" aria-label="运行模式与流水线配置">
                 <div class="auto-rewrite-pipeline-head">
                     <h4><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>运行模式与流水线配置</h4>
@@ -387,6 +407,8 @@ export function createRewriteUI({
                 </div>
             </details>
             <p class="auto-rewrite-status" data-status role="status"></p>`;
+        root.querySelector('[data-check-update]').addEventListener('click', () => { void onCheckUpdate?.(true); });
+        root.querySelector('[data-do-update]').addEventListener('click', () => { void onPerformUpdate?.(); });
         root.querySelector('[data-auto]').addEventListener('change', event => { onAuto(event.target.checked); sync(); refresh(); });
         root.querySelector('[data-pipeline-audit]').addEventListener('change', event => {
             onRoute({ pipelineAudit: event.target.checked }); sync(); refresh();
@@ -495,10 +517,57 @@ export function createRewriteUI({
         const settings = getSettings();
         const route = getRouting();
         const viewState = getView();
+        const upd = getUpdateState?.() ?? { currentVersion: '4.2.1', status: 'idle', hasUpdate: false, message: '' };
         const busy = viewState.busy || viewState.pipelineBusy;
         const isPipeline = settings.mode === 'pipeline';
         library.sync();
+        if (dialog) {
+            const hdrVer = dialog.querySelector('[data-dialog-version]');
+            if (hdrVer) hdrVer.textContent = `v${upd.currentVersion}`;
+        }
+        if (settingsEntry) {
+            const entryVer = settingsEntry.querySelector('[data-entry-version]');
+            if (entryVer) entryVer.textContent = `v${upd.currentVersion}`;
+            const entryBadge = settingsEntry.querySelector('[data-entry-update-dot]');
+            if (entryBadge) entryBadge.hidden = !upd.hasUpdate;
+        }
         for (const root of forms) {
+            const uCard = root.querySelector('[data-update-card]');
+            if (uCard) {
+                uCard.dataset.state = upd.status || 'idle';
+                uCard.querySelector('[data-version-pill]').textContent = `v${upd.currentVersion}`;
+                const remotePill = uCard.querySelector('[data-remote-pill]');
+                const showRemote = Boolean(upd.hasUpdate && upd.remoteVersion);
+                remotePill.hidden = !showRemote;
+                if (showRemote) remotePill.textContent = `→ v${String(upd.remoteVersion).replace(/^v/i, '')}`;
+                uCard.querySelector('[data-update-headline]').textContent = upd.hasUpdate
+                    ? '发现新版本可用'
+                    : (upd.status === 'updated' ? '更新已完成' : '插件版本状态');
+                uCard.querySelector('[data-update-message]').textContent = upd.message || '';
+                const iconEl = uCard.querySelector('[data-update-icon] i');
+                const spinning = upd.status === 'checking' || upd.status === 'updating';
+                iconEl.className = spinning
+                    ? 'fa-solid fa-arrows-rotate fa-spin'
+                    : upd.hasUpdate
+                        ? 'fa-solid fa-circle-arrow-up'
+                        : (upd.status === 'up_to_date' || upd.status === 'updated')
+                            ? 'fa-solid fa-circle-check'
+                            : upd.status === 'error'
+                                ? 'fa-solid fa-triangle-exclamation'
+                                : 'fa-solid fa-code-branch';
+                const doUpdateBtn = uCard.querySelector('[data-do-update]');
+                doUpdateBtn.hidden = !(upd.hasUpdate && upd.gitAvailable !== false) && upd.status !== 'updating';
+                doUpdateBtn.disabled = spinning || busy;
+                doUpdateBtn.querySelector('span').textContent = upd.status === 'updating' ? '正在更新…' : '一键更新';
+                const zipLink = uCard.querySelector('[data-zip-link]');
+                zipLink.hidden = !upd.showZipFallback;
+                if (upd.zipUrl) zipLink.href = upd.zipUrl;
+                const repoLink = uCard.querySelector('[data-repo-link]');
+                if (upd.repoUrl) repoLink.href = upd.repoUrl;
+                const checkBtn = uCard.querySelector('[data-check-update]');
+                checkBtn.disabled = spinning;
+                checkBtn.querySelector('i').classList.toggle('fa-spin', upd.status === 'checking');
+            }
             const seq = root.dataset.formId;
             root.querySelector('[data-auto]').checked = settings.auto;
             root.querySelector('[data-auto-title]').textContent = isPipeline
@@ -792,7 +861,7 @@ export function createRewriteUI({
         dialog.setAttribute('aria-label', '正文重写设置');
         const heading = document.createElement('div');
         heading.className = 'auto-rewrite-dialog-heading';
-        heading.innerHTML = '<div><small>PIPELINE &amp; REWRITE</small><h3>正文重写设置</h3></div><button type="button" class="auto-rewrite-icon-button" aria-label="关闭设置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
+        heading.innerHTML = '<div><small>PIPELINE &amp; REWRITE</small><h3 class="auto-rewrite-heading-row"><span>正文重写设置</span><span class="auto-rewrite-version-pill" data-dialog-version>v4.2.1</span></h3></div><button type="button" class="auto-rewrite-icon-button" aria-label="关闭设置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
         const form = controls();
         const activeDialog = dialog;
         let backdropPressed = false;
@@ -824,6 +893,7 @@ export function createRewriteUI({
         sync();
         refresh();
         dialog.showModal();
+        void onCheckUpdate?.(false);
         settingsLauncher?.setAttribute('aria-expanded', 'true');
         settingsEntry?.querySelector('button').setAttribute('aria-expanded', 'true');
     };
@@ -845,7 +915,7 @@ export function createRewriteUI({
         </div>
         <div class="auto-rewrite-buttons">
             <label class="auto-rewrite-quick-toggle" data-auto-wrap title="开启后每轮单次请求自动完成本轮修订与下轮初稿后台预演"><input type="checkbox" role="switch" aria-label="流水线重写" data-auto><span data-auto-label>流水线</span></label>
-            <button type="button" class="auto-rewrite-icon-button" data-settings title="重写设置" aria-label="重写设置" aria-haspopup="dialog"><i class="fa-solid fa-sliders" aria-hidden="true"></i></button>
+            <button type="button" class="auto-rewrite-icon-button auto-rewrite-gear-btn" data-settings title="重写设置" aria-label="重写设置" aria-haspopup="dialog"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span class="auto-rewrite-gear-dot" data-gear-update-dot hidden></span></button>
         </div></div>
         <div class="auto-rewrite-quick-box" data-quick-box hidden>
             <textarea class="auto-rewrite-quick-input" rows="1" placeholder="输入即时修改意见…（点右侧立即重修本楼，或直接发消息作用于下一楼修订）" aria-label="即时修改意见" data-quick-input></textarea>
@@ -1015,6 +1085,15 @@ export function createRewriteUI({
         jump.querySelector('i').className = `fa-solid ${view.busy ? 'fa-book-open' : 'fa-clock-rotate-left'}`;
         jump.title = view.busy ? '查看历史版本，后台继续重写' : '切换正文版本';
 
+        const updNow = getUpdateState?.();
+        const gearBtn = bar.querySelector('[data-settings]');
+        const gearDot = bar.querySelector('[data-gear-update-dot]');
+        if (gearDot) gearDot.hidden = !updNow?.hasUpdate;
+        if (gearBtn) {
+            gearBtn.title = updNow?.hasUpdate
+                ? `重写设置（v${updNow.currentVersion} → 发现新版本，点击打开一键更新）`
+                : `重写设置（当前版本 v${updNow?.currentVersion || '4.2.1'}）`;
+        }
         const autoToggle = bar.querySelector('[data-auto]');
         autoToggle.checked = getSettings().auto;
         bar.querySelector('[data-auto-label]').textContent = isPipeline ? '流水线' : '自动重写';
@@ -1088,7 +1167,7 @@ export function createRewriteUI({
             settingsEntry = document.createElement('div');
             settingsEntry.id = 'auto-rewrite-settings-entry';
             settingsEntry.className = 'extension_container auto-rewrite-entry';
-            settingsEntry.innerHTML = '<span class="auto-rewrite-entry-icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><span class="auto-rewrite-entry-title">正文重写 · 流水线</span><button type="button" class="menu_button auto-rewrite-entry-button" aria-label="打开正文重写设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="auto-rewrite-settings-dialog"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>设置</span></button>';
+            settingsEntry.innerHTML = '<span class="auto-rewrite-entry-icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><span class="auto-rewrite-entry-title">正文重写 · 流水线 <small class="auto-rewrite-entry-ver" data-entry-version>v4.2.1</small></span><button type="button" class="menu_button auto-rewrite-entry-button" aria-label="打开正文重写设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="auto-rewrite-settings-dialog"><span class="auto-rewrite-entry-upd" data-entry-update-dot hidden>有更新</span><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>设置</span></button>';
             settingsEntry.querySelector('button').addEventListener('click', openSettings);
             settingsTarget.append(settingsEntry);
         }
@@ -1108,7 +1187,12 @@ export function createRewriteUI({
         }
         const chat = document.getElementById('chat');
         if (!observer && chat) {
-            observer = new MutationObserver(() => { onMutation(); refresh(); });
+            observer = new MutationObserver(records => {
+                // Ignore mutations originating strictly inside our own toolbar so timer ticks never cause observer loops on TauriTavern
+                if (bar && records.length && records.every(r => bar.contains(r.target))) return;
+                onMutation();
+                refresh();
+            });
             observer.observe(chat, { childList: true, subtree: true });
         }
         if (!chatResizeObserver && chat) {

@@ -4,6 +4,7 @@ import { SWIPE_STATE } from '../../../constants.js';
 import { hasPendingFileAttachment } from '../../../chats.js';
 import { getRegexedString, regex_placement } from '../../regex/engine.js';
 import { createRewriteUI } from './ui.js';
+import { createExtensionUpdater } from './updater.js';
 import { createModelRouting } from './model-routing.js';
 import { normalizeEntry, ensureFeedbackLibrary, composedFeedback, rebindCharacter } from './feedback-library.js';
 import { createBackgroundScheduler, disposeBackgroundDelays } from './background-scheduler.js';
@@ -20,8 +21,10 @@ import {
     applyLivePipelineDom, clearLivePipelineDom, settlePipelineMessage,
 } from './pipeline-rewrite.js';
 
-const KEY = 'rewrite_writer';
+const KEY = 'rewrite_writer_pipeline';
+const LEGACY_KEY = 'rewrite_writer';
 const RUNTIME = Symbol.for('st.auto-rewrite.standalone');
+const SELF_TOKEN = Symbol('st.auto-rewrite.pipeline.v421');
 const DEFAULT_FEEDBACK_NAME = '默认修改意见';
 const DEFAULT_FEEDBACK = `请认真审视初稿中不自然、生硬、套路化、AI味重、做作、刻板或缺乏人物活人感的地方，针对性地改好（初稿中原本合理自然的核心情节、生动台词与细节请予以保留，不要为了改而强行推翻合理剧情）：
 1. 人物言行与反应须符合当下真实处境与交流目的，拒绝把日常对话写成句句反驳的辩论赛或相声；
@@ -245,6 +248,7 @@ const PREVIOUS_DEFAULT_FEEDBACKS = [
 ];
 let installed = false;
 let ui;
+let updater;
 let cycle;
 let pending;
 let running;
@@ -277,8 +281,18 @@ const routing = createModelRouting();
 
 function settings() {
     const all = getContext().extensionSettings;
-    if (!all[KEY] || typeof all[KEY] !== 'object') all[KEY] = {};
     let changed = false;
+    // One-time non-destructive migration from legacy 'rewrite_writer' key, while forcing legacy .auto = false
+    // so if the user forgot to uninstall the old v3.5 plugin, the old plugin will NOT auto-trigger in the background!
+    if (!all[KEY] || typeof all[KEY] !== 'object') {
+        const legacy = all[LEGACY_KEY];
+        all[KEY] = (legacy && typeof legacy === 'object') ? structuredClone(legacy) : {};
+        changed = true;
+    }
+    if (all[LEGACY_KEY] && typeof all[LEGACY_KEY] === 'object' && all[LEGACY_KEY].auto === true) {
+        all[LEGACY_KEY].auto = false;
+        changed = true;
+    }
     if (typeof all[KEY].auto !== 'boolean') { all[KEY].auto = true; changed = true; }
     if (!['pipeline', 'serial'].includes(all[KEY].mode)) { all[KEY].mode = 'pipeline'; changed = true; }
     if (typeof all[KEY].pipelineAudit !== 'boolean') { all[KEY].pipelineAudit = true; changed = true; }
@@ -958,11 +972,17 @@ export function enable() {
     globalThis[RUNTIME]?.disable?.();
     installed = true;
     scheduler = createBackgroundScheduler(drainQueue);
-    globalThis[RUNTIME] = { disable };
+    globalThis[RUNTIME] = { disable, token: SELF_TOKEN };
     const { eventTypes: events } = getContext();
+    updater = createExtensionUpdater({
+        onChange: () => { ui?.sync(); ui?.refresh(); },
+    });
     ui = createRewriteUI({
         getSettings: settings,
         getView: view,
+        getUpdateState: () => updater?.getState(),
+        onCheckUpdate: force => updater?.check({ force: Boolean(force) }),
+        onPerformUpdate: () => updater?.updateNow(),
         onVersions: openVersions,
         onRewrite: manualRewrite,
         onJump: jump,
@@ -1005,7 +1025,11 @@ export function enable() {
         onLibraryChange: () => { getContext().saveSettingsDebounced(); },
     });
     ui.install();
-    subscribe(events.APP_READY, () => { ui?.install(); void recoverInterrupted(); });
+    subscribe(events.APP_READY, () => {
+        ui?.install();
+        void recoverInterrupted();
+        setTimeout(() => { if (installed) void updater?.check({ force: false }); }, 3000);
+    });
     subscribe(events.SETTINGS_LOADED, () => { ui?.sync(); ui?.refresh(); });
     for (const type of [events.CONNECTION_PROFILE_CREATED, events.CONNECTION_PROFILE_UPDATED,
         events.CONNECTION_PROFILE_DELETED, events.CONNECTION_PROFILE_LOADED,
@@ -1272,8 +1296,40 @@ export function disable() {
     const ctx = getContext();
     for (const [type, handler] of subscriptions.splice(0)) ctx.eventSource.removeListener(type, handler);
     $(document).off('.autoRewriteComposer');
+    updater = null;
     ui?.dispose(); ui = null;
     showStaging();
 }
 
 jQuery(enable);
+
+function guardAgainstLegacyCoInstall() {
+    const active = globalThis[RUNTIME];
+    const all = getContext()?.extensionSettings;
+    let legacyDetected = false;
+    if (active && active.token !== SELF_TOKEN) {
+        // An older SillyTavern-Auto-Rewrite loaded after us (at loading_order 220) and took over RUNTIME!
+        legacyDetected = true;
+        try { active.disable?.(); } catch {}
+    }
+    // Also check if legacy DOM entry exists from an even older fork without RUNTIME symbol
+    for (const el of document.querySelectorAll('#auto-rewrite-settings-entry')) {
+        if (!el.querySelector('[data-entry-version]')) {
+            legacyDetected = true;
+            el.remove();
+        }
+    }
+    if (all?.[LEGACY_KEY]?.auto) {
+        all[LEGACY_KEY].auto = false;
+        getContext()?.saveSettingsDebounced?.();
+    }
+    if (!installed) {
+        enable();
+    }
+    if (legacyDetected) {
+        globalThis.toastr?.warning('检测到同时开启了旧版「正文重写」扩展，已自动停用旧版冲突实例；建议前往扩展列表卸载或关闭旧版。');
+    }
+}
+setTimeout(guardAgainstLegacyCoInstall, 1200);
+getContext()?.eventSource?.on?.(getContext()?.eventTypes?.APP_READY, () => setTimeout(guardAgainstLegacyCoInstall, 300));
+
