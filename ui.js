@@ -363,13 +363,7 @@ export function createRewriteUI({
                         </div>
                         <input type="checkbox" data-pipeline-audit>
                     </label>
-                    <label class="auto-rewrite-sub-toggle">
-                        <div>
-                            <b>首楼冷启动启用内联排雷</b>
-                            <small>第 1 楼无预演草稿时，也在动笔前按修改意见快速排雷构思后再输出</small>
-                        </div>
-                        <input type="checkbox" data-cold-audit>
-                    </label>
+
                 </div>
             </section>
             <div data-feedback-library-placeholder></div>
@@ -396,9 +390,6 @@ export function createRewriteUI({
         root.querySelector('[data-auto]').addEventListener('change', event => { onAuto(event.target.checked); sync(); refresh(); });
         root.querySelector('[data-pipeline-audit]').addEventListener('change', event => {
             onRoute({ pipelineAudit: event.target.checked }); sync(); refresh();
-        });
-        root.querySelector('[data-cold-audit]').addEventListener('change', event => {
-            onRoute({ coldStartAudit: event.target.checked }); sync(); refresh();
         });
         root.querySelector('[data-feedback-library-placeholder]').replaceWith(library.summary());
 
@@ -526,8 +517,6 @@ export function createRewriteUI({
             root.querySelector('[data-pipeline-options]').hidden = !isPipeline;
             root.querySelector('[data-pipeline-audit]').checked = settings.pipelineAudit !== false;
             root.querySelector('[data-pipeline-audit]').disabled = busy;
-            root.querySelector('[data-cold-audit]').checked = settings.coldStartAudit !== false;
-            root.querySelector('[data-cold-audit]').disabled = busy;
             root.querySelector('[data-mode-badge]').textContent = isPipeline ? '单次请求 · 1倍等待' : '双次请求 · 原版同楼';
             root.querySelector('[data-rewrite-role-tag]').textContent = isPipeline
                 ? '手动单楼重写专用（点「重写正文」时生效）'
@@ -960,7 +949,7 @@ export function createRewriteUI({
         button.classList.toggle('auto-rewrite-primary', !view.link && !wasPipelineRevised);
         button.title = view.waiting
             ? '等待保存完成后自动开始重写'
-            : ((view.blocker && view.blocker !== '正在保存聊天') ? view.blocker : view.composerBusy ? '请先发送或清空输入框中的草稿与附件' : `单独对当前第 ${view.reply.swipeId + 1} 版执行同楼重写`);
+            : ((view.blocker && view.blocker !== '正在保存聊天') ? view.blocker : view.composerBusy ? '请先发送或清空输入框中的草稿与附件' : `保留当前第 ${view.reply.swipeId + 1} 版的核心剧情不变，仅针对台词、心理与 AI 味精修一版（如需改剧情请点开右侧即时意见填写）`);
 
         // Pipeline Inspector Button
         const inspectBtn = bar.querySelector('[data-pipeline-inspect]');

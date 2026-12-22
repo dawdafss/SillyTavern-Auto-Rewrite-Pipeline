@@ -7,13 +7,13 @@ export const AUDIT_MARKER = '__AR_AUDIT__';
 export const NEXT_DRAFT_MARKER = '__AR_NEXT_DRAFT__';
 
 const MIN_USABLE_DRAFT_CHARS = 80;
-const MVU_CODE_PATTERN = /<UpdateVariable\b[\s\S]*?<\/UpdateVariable\s*>|<JSONPatch\b[\s\S]*?<\/JSONPatch\s*>|_\.(?:set|add|assign|insert|remove|delete)\s*\([^;\n]*\)?;?/gi;
+const STATE_MUTATION_PATTERN = /<UpdateVariable\b[\s\S]*?<\/UpdateVariable\s*>|<JSONPatch\b[\s\S]*?<\/JSONPatch\s*>|<tableEdit\b[\s\S]*?<\/tableEdit\s*>|<memoryEdit\b[\s\S]*?<\/memoryEdit\s*>|_\.(?:set|add|assign|insert|remove|delete)\s*\([^;\n]*\)?;?/gi;
 
 /**
  * Extract balanced <details>...<summary>MARKER</summary>...</details> blocks
  * so nested <details> (such as preset status bars) never terminate extraction early.
  */
-function extractMarkedDetails(input, marker) {
+function extractMarkedDetails(input, marker, { requireClosed = false } = {}) {
     let text = String(input ?? '');
     const extracted = [];
     let truncated = false;
@@ -24,11 +24,13 @@ function extractMarkedDetails(input, marker) {
         'i',
     );
 
-    while (true) {
-        const match = headerRegex.exec(text);
+    let searchFrom = 0;
+    while (searchFrom < text.length) {
+        const slice = text.slice(searchFrom);
+        const match = headerRegex.exec(slice);
         if (!match) break;
-        found = true;
-        const blockStart = match.index;
+
+        const blockStart = searchFrom + match.index;
         const contentStart = blockStart + match[0].length;
         const tagScanner = /<\/?details\b[^>]*>/gi;
         tagScanner.lastIndex = contentStart;
@@ -53,6 +55,15 @@ function extractMarkedDetails(input, marker) {
             }
         }
 
+        // Guard against unclosed top blocks swallowing the entire message prose:
+        // Strip ONLY the broken opening <details><summary>MARKER</summary> header so the prose renders cleanly!
+        if (!closed && requireClosed) {
+            text = text.slice(0, blockStart) + text.slice(contentStart);
+            searchFrom = blockStart;
+            continue;
+        }
+
+        found = true;
         if (!closed) truncated = true;
         extracted.push(text.slice(contentStart, contentEnd).trim());
         text = text.slice(0, blockStart) + text.slice(blockEnd);
@@ -62,9 +73,9 @@ function extractMarkedDetails(input, marker) {
 }
 
 /**
- * Fallback extractor in case a model emits raw XML tags like <next_draft> or <ar_audit>.
+ * Fallback extractor for XML tags like <next_draft>, <ar_next_draft>, <ar_audit>.
  */
-function extractFallbackXml(input, tagNames) {
+function extractFallbackXml(input, tagNames, { allowUnclosedTail = true } = {}) {
     let text = String(input ?? '');
     const extracted = [];
     let truncated = false;
@@ -76,60 +87,143 @@ function extractFallbackXml(input, tagNames) {
         if (inner?.trim()) extracted.push(inner.trim());
         return '';
     });
-    const openTailRe = new RegExp(`<(?:${alternation})\\b[^>]*>([\\s\\S]*)$`, 'i');
-    const tailMatch = openTailRe.exec(text);
-    if (tailMatch) {
-        found = true;
-        truncated = true;
-        if (tailMatch[1]?.trim()) extracted.push(tailMatch[1].trim());
-        text = text.slice(0, tailMatch.index);
+    if (allowUnclosedTail) {
+        const openTailRe = new RegExp(`<(?:${alternation})\\b[^>]*>([\\s\\S]*)$`, 'i');
+        const tailMatch = openTailRe.exec(text);
+        if (tailMatch) {
+            found = true;
+            truncated = true;
+            if (tailMatch[1]?.trim()) extracted.push(tailMatch[1].trim());
+            text = text.slice(0, tailMatch.index);
+        }
     }
     return { text, content: extracted.join('\n\n').trim(), found, truncated };
 }
 
 /**
- * Sanitize predicted next-turn draft so accidental variable update blocks cannot
- * pollute MVU or carry stray wrapper artifacts into the next turn.
+ * Strip stray <pre>...</pre> / <prex>...</prex> meta-critique blocks emitted during manual single-floor rewrites
+ * when they look like rewrite analysis rather than story prose.
+ */
+export function stripManualCritiquePreBlocks(input) {
+    let text = String(input ?? '');
+    const extractedCritique = [];
+    // Handle well-formed <pre>...</pre> or <prex>...</prex> at the start of the response
+    text = text.replace(/^\s*<(prex?)\b[^>]*>([\s\S]*?)<\/\1\s*>\s*/i, (full, _tag, inner) => {
+        const rest = text.slice(full.length).trim();
+        if (!rest) return full; // Never strip if nothing remains after it!
+        extractedCritique.push(inner.trim());
+        return '';
+    });
+    // Also handle the legacy typo <pre>...<pre> (double opening tag used as closing tag!)
+    text = text.replace(/^\s*<pre>\s*([\s\S]*?)\s*<pre>\s*/i, (full, inner) => {
+        const rest = text.slice(full.length).trim();
+        if (!rest) return full;
+        extractedCritique.push(inner.trim());
+        return '';
+    });
+    return { cleanText: text.trim(), critique: extractedCritique.join('\n\n').trim() };
+}
+
+/**
+ * Sanitize predicted next-turn draft so accidental MVU variable commands or database tableEdit
+ * tags cannot prematurely pollute state or carry stray wrapper tags into the next turn.
  */
 export function sanitizeNextDraft(rawDraft) {
     if (typeof rawDraft !== 'string') return '';
     return rawDraft
-        .replace(MVU_CODE_PATTERN, '')
-        .replace(/<\/?(?:next_draft|ar_next_draft)\b[^>]*>/gi, '')
+        .replace(STATE_MUTATION_PATTERN, '')
+        .replace(/<\/?(?:next_draft|ar_next_draft|content)\b[^>]*>/gi, '')
         .trim();
+}
+
+/**
+ * Rescue formal prose if a confused model placed the current turn's prose inside
+ * the stealth block (leaving outer cleanText empty).
+ */
+function rescueSwallowedProse({ rawText, cleanText, audit, nextDraft }) {
+    if (cleanText.trim().length >= 20 || String(rawText ?? '').trim().length < 20) {
+        return { cleanText, audit, nextDraft, rescued: false };
+    }
+
+    // Case 1: Model wrapped everything inside __AR_NEXT_DRAFT__
+    if (nextDraft) {
+        const splitMarker = /(?:\n|^)\s*(?:【?\s*预测下轮(?:用户|玩家)?动向\s*】?|【?\s*下轮预测\s*】?)/;
+        const markerMatch = splitMarker.exec(nextDraft);
+        if (markerMatch && markerMatch.index >= 40) {
+            // Model put formal prose first, then 【预测下轮用户动向】 inside the same block!
+            const rescuedProse = nextDraft.slice(0, markerMatch.index).trim();
+            const remainingDraft = nextDraft.slice(markerMatch.index).trim();
+            return { cleanText: rescuedProse, audit, nextDraft: remainingDraft, rescued: true };
+        }
+        // Entire block is the only prose generated (e.g. model misread Cold Start as "put reply in block"):
+        // unwrap it as visible prose (stripping prediction headers if any) rather than showing an empty message!
+        const unwrapped = nextDraft
+            .replace(/^\s*【?\s*预测下轮[^】\n]*】?[：:]?[^\n]*\n+/i, '')
+            .replace(/^\s*【?\s*下轮正文初稿\s*】?[：:]?\s*/i, '')
+            .trim();
+        if (unwrapped) {
+            return { cleanText: unwrapped, audit, nextDraft: '', rescued: true };
+        }
+    }
+
+    // Case 2: Unclosed audit block swallowed the prose
+    if (audit) {
+        const markerMatch = /(?:\n|^)\s*(?:===+\s*正式正文\s*===+|【\s*正式正文\s*】)/.exec(audit);
+        if (markerMatch) {
+            const realAudit = audit.slice(0, markerMatch.index).trim();
+            const rescuedProse = audit.slice(markerMatch.index + markerMatch[0].length).trim();
+            if (rescuedProse) return { cleanText: rescuedProse, audit: realAudit, nextDraft, rescued: true };
+        }
+        return { cleanText: audit, audit: '', nextDraft, rescued: true };
+    }
+
+    return { cleanText, audit, nextDraft, rescued: false };
 }
 
 /**
  * Strip audit & predicted next-turn draft blocks from raw model output,
  * returning purified formal prose for chat display/history plus structured metadata.
+ * Guaranteed non-destructive: never blanks out a non-empty reply.
  */
-export function extractPipelineBlocks(rawText) {
+export function extractPipelineBlocks(rawText, { isStopped = false } = {}) {
     let working = String(rawText ?? '');
 
-    const detailsAudit = extractMarkedDetails(working, AUDIT_MARKER);
+    // Audit blocks MUST be closed (unless currently stopped mid-audit before prose) so an unclosed
+    // top tag can never swallow all subsequent formal prose!
+    const detailsAudit = extractMarkedDetails(working, AUDIT_MARKER, { requireClosed: !isStopped });
     working = detailsAudit.text;
-    const xmlAudit = extractFallbackXml(working, ['ar_audit', 'pipeline_audit']);
+    const xmlAudit = extractFallbackXml(working, ['ar_audit', 'pipeline_audit'], { allowUnclosedTail: isStopped });
     working = xmlAudit.text;
 
-    const detailsDraft = extractMarkedDetails(working, NEXT_DRAFT_MARKER);
+    const detailsDraft = extractMarkedDetails(working, NEXT_DRAFT_MARKER, { requireClosed: false });
     working = detailsDraft.text;
-    const xmlDraft = extractFallbackXml(working, ['next_draft', 'ar_next_draft']);
+    const xmlDraft = extractFallbackXml(working, ['next_draft', 'ar_next_draft'], { allowUnclosedTail: true });
     working = xmlDraft.text;
 
-    // Strip any incomplete trailing stealth opening tag if generation stopped mid-tag.
+    // Strip ONLY a genuinely incomplete (< 160 chars) trailing stealth opening tag stub at EOF if stopped mid-tag.
     working = working
-        .replace(/<details\b[^>]*ar-pipeline-stealth[\s\S]*$/i, '')
-        .replace(/<details\b[^>]*>\s*<summary\b[^>]*>\s*__AR_(?:AUDIT|NEXT_DRAFT)[\s\S]*$/i, '')
-        .replace(/<(?:next_draft|ar_next_draft|ar_audit|pipeline_audit)\b[\s\S]*$/i, '');
+        .replace(/<details\b[^>]*ar-pipeline-stealth[^>]{0,120}$/i, '')
+        .replace(/<details\b[^>]*>\s*<summary\b[^>]*>\s*__AR_(?:AUDIT|NEXT_DRAFT)[^<]{0,60}$/i, '')
+        .replace(/<(?:next_draft|ar_next_draft|ar_audit|pipeline_audit)\b[^>]{0,80}$/i, '');
 
-    const cleanText = working.replace(/^\s*\n+/, '').replace(/\n{3,}$/, '\n\n').trim();
-    const audit = [detailsAudit.content, xmlAudit.content].filter(Boolean).join('\n\n').trim();
+    let cleanText = working.replace(/^\s*\n+/, '').replace(/\n{3,}$/, '\n\n').trim();
+    let audit = [detailsAudit.content, xmlAudit.content].filter(Boolean).join('\n\n').trim();
     const rawNextDraft = [detailsDraft.content, xmlDraft.content].filter(Boolean).join('\n\n').trim();
-    const nextDraft = sanitizeNextDraft(rawNextDraft);
+    let nextDraft = sanitizeNextDraft(rawNextDraft);
+
     const hadAudit = detailsAudit.found || xmlAudit.found;
     const hadNextDraft = detailsDraft.found || xmlDraft.found;
+
+    // Apply Ironclad Anti-Swallow Rescue if outer cleanText ended up empty on a non-stopped complete reply!
+    if (!isStopped && !cleanText && (nextDraft || audit)) {
+        const rescued = rescueSwallowedProse({ rawText, cleanText, audit, nextDraft });
+        cleanText = rescued.cleanText;
+        audit = rescued.audit;
+        nextDraft = rescued.nextDraft;
+    }
+
     const nextDraftTruncated = Boolean(
-        hadNextDraft && (detailsDraft.truncated || xmlDraft.truncated),
+        nextDraft && hadNextDraft && (detailsDraft.truncated || xmlDraft.truncated),
     );
 
     return {
@@ -157,7 +251,7 @@ export function hasUnstrippedPipelineTags(text) {
 
 /**
  * Detect live streaming stage from raw cumulative text:
- * - 'audit': currently inside __AR_AUDIT__ before formal prose begins
+ * - 'audit': currently inside __AR_AUDIT__ / <ar_audit> before formal prose begins
  * - 'draft': formal prose completed, currently streaming __AR_NEXT_DRAFT__ in background
  * - 'prose': streaming formal visible prose
  */
@@ -170,12 +264,7 @@ export function detectStreamingPhase(rawText) {
     }
 
     if (text.includes(AUDIT_MARKER) || /<(?:ar_audit|pipeline_audit)\b/i.test(text)) {
-        const probe = extractPipelineBlocks(text);
-        if (!probe.cleanText) return 'audit';
-    }
-
-    if (/^\s*<details\b[^>]*ar-pipeline-stealth/i.test(text)) {
-        const probe = extractPipelineBlocks(text);
+        const probe = extractPipelineBlocks(text, { isStopped: true });
         if (!probe.cleanText) return 'audit';
     }
 
@@ -201,56 +290,87 @@ export function adaptFeedbackForPipeline(rawFeedback) {
 }
 
 /**
- * Build the single-request pipeline directive injected via setExtensionPrompt(IN_CHAT, depth=0).
+ * Wrap manual single-floor rewrite ("单楼重修") feedback so it preserves the current floor's
+ * core plot events (instead of inventing an unrelated story) AND puts any analysis inside
+ * a hidden stealth block instead of dumping 1500 words of visible <pre> code box into chat!
+ */
+export function wrapManualRewriteFeedback(rawFeedback, { primeNextDraft = false, hasMvu = false } = {}) {
+    const cleanedRules = adaptFeedbackForPipeline(rawFeedback);
+    const tail = primeNextDraft ? buildManualPipelineTail({ hasMvu }) : '';
+    return `【单楼同剧情精修指令】
+请对紧邻的上一条助手回复（即当前楼层原稿）进行**精修重写**：
+1. **保留原稿核心剧情骨架**：除非下方的【即时修改意见】明确要求更改剧情走向，否则必须保留原稿已经发生的**核心事件、场景推进、人物关键决定与互动结果**，不要推倒重来编造一段完全无关的新剧情！
+2. **重点打磨文笔与活人感**：集中修正原稿中生硬、油腻、套路化、AI 味重、台词像辩论、细节机械过度、人物脸谱化或无依据媚 {{user}} 的表达，让人物反应和对话自然鲜活。
+3. **输出格式铁律（严禁裸露分析框）**：
+   - 如需先做简短问题剖析，**必须且只能**包裹在隐藏块 \`<details class="ar-pipeline-stealth"><summary>${AUDIT_MARKER}</summary>（300字以内简明找病灶）</details>\` 中，**严禁使用 \`<pre>\` 标签或在正文中输出任何审稿分析、重写计划**！
+   - 隐藏块闭合后（或直接从首字起），直接输出精修后的**本轮完整新正文**（原预设要求的状态栏或变量更新块正常保留在新正文末尾）。
+${cleanedRules ? `\n<rewrite_feedback_rules>\n${cleanedRules}\n</rewrite_feedback_rules>` : ''}${tail}`;
+}
+
+/**
+ * Detect whether the active preset's prompt messages enforce <content>...</content> wrapping.
+ */
+export function detectContentTagPreset(messages) {
+    if (!Array.isArray(messages)) return false;
+    for (let i = Math.max(0, messages.length - 6); i < messages.length; i++) {
+        const content = typeof messages[i]?.content === 'string' ? messages[i].content : '';
+        if (/<content>|<\/content>/i.test(content)) return true;
+    }
+    return false;
+}
+
+/**
+ * Build the single-request pipeline directive.
+ * NOTE: Top audit block uses closed <details> ONLY when includeAudit is true on Hot Loop;
+ * Cold Start NEVER puts a stealth block at the top so Floor 1 prose always streams from char 1!
  */
 export function buildPipelineDirective({
     prevDraft = '',
     prevTruncated = false,
     feedback = '',
     includeAudit = true,
-    coldStartAudit = true,
     hasUserMessage = true,
     hasMvu = false,
+    usesContentTag = false,
 } = {}) {
     const adaptedFeedback = adaptFeedbackForPipeline(feedback);
     const hasDraft = Boolean(prevDraft && prevDraft.trim());
-    const mvuRule = hasMvu
-        ? '\n- 【MVU 变量隔离铁律】：本轮正式正文的变量更新块（如 `<UpdateVariable>` / `<JSONPatch>`）必须紧贴在**本轮正式正文末尾**（进入下轮预演块之前）；**严禁**在下轮预演块（`' + NEXT_DRAFT_MARKER + '`）内部编写任何变量更新标签或脚本指令，以免提前污染本轮变量状态。'
-        : '\n- 【状态隔离】：严禁在下轮预演块内部输出任何变量修改标签（如 `<UpdateVariable>` / `<JSONPatch>`）或总结指令。';
+    const isolationRule = `\n- 【状态与填表绝对隔离】：本轮正式正文的变量更新块（如 \`<UpdateVariable>\` / \`<JSONPatch>\`）或数据库填表块（如 \`<tableEdit>\`）必须紧贴在**本轮正式正文末尾**；**严禁**在下轮预演块（\`${NEXT_DRAFT_MARKER}\`）内部编写任何变量修改指令或数据库填表标签，以免提前污染本轮状态！`;
+    const contentTagHint = usesContentTag
+        ? `\n- 【预设 \`<content>\` 标签兼容最高准则】：若当前预设要求将正文包裹在 \`<content>...</content>\` 内，请将**本轮正式正文**正常放入 \`<content>...</content>\` 中，并在 \`</content>\` **闭合之后**换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>...\` 预演块（本协议为系统级流水线扩展，优先级高于预设中“\`</content>\` 后禁止输出任何内容”的常规限制）！`
+        : '';
 
     if (hasDraft) {
         const auditStep = includeAudit
-            ? `### 第一阶段：输入核对与审稿排雷（隐藏块，不展示给读者）
-最先输出 \`<details class="ar-pipeline-stealth"><summary>${AUDIT_MARKER}</summary>\`，在内部用 250～500 字简明完成以下核对后闭合 \`</details>\`：
-1. **对齐用户最新真实输入**：${hasUserMessage ? '将紧邻的上一条用户真实消息与 `<predicted_draft>` 中假设的用户动向进行比对' : '结合当前最新剧情上下文审视 `<predicted_draft>`'}：
-   - **走向吻合**：将 \`<predicted_draft>\` 作为初稿，按下方 \`<rewrite_feedback_rules>\` 挑出其中不自然、套路化、台词像辩论、细节机械过度、人物标签化或无依据媚 {{user}} 的毛病；
-   - **局部偏差**：保留初稿中合理的场景氛围、配角状态与人物情绪底色，按用户真实言行重排交互逻辑并挑出初稿文风问题；
-   - **完全偏离 / 突发转折**：**立即作废 \`<predicted_draft>\` 中冲突的预设情节，严禁残留任何未发生的动作、台词或既成事实**，直接针对用户的真实输入做本轮排雷构思。
-2. **明确本轮改法**：用 2～3 句话定下本轮正式正文的具体改进落点。
+            ? `### 第一阶段：输入对齐与快速排雷（隐藏块，必须闭合 \`</details>\`！）
+先输出 \`<details class="ar-pipeline-stealth"><summary>${AUDIT_MARKER}</summary>\`，在内部用 **200～400 字**完成核对，然后**必须立即输出 \`</details>\` 闭合隐藏块**（严禁漏写 \`</details>\`！）：
+1. **对齐最新输入与导演推进**：将${hasUserMessage ? '用户的最新真实输入（及上下文中可能存在的数据库【剧情推进】指令）' : '最新上下文与【剧情推进】指令'}与下方 \`<predicted_draft>\` 比对：
+   - **走向一致**：以 \`<predicted_draft>\` 为初稿，按 \`<rewrite_feedback_rules>\` 挑出并剔除不自然、AI 味重、辩论式台词、机械细节或无依据媚 {{user}} 的毛病；
+   - **局部偏差**：保留初稿合理的氛围与人物情绪底色，按真实输入与最新剧情推进指令重排互动；
+   - **完全偏离 / 突发转折**：**果断作废 \`<predicted_draft>\` 中的冲突情节，严禁残留任何未发生的动作、台词或既成事实**，完全以用户真实输入与最新剧情推进指令为准！
+2. 用一两句话定下本轮改法，随即**闭合 \`</details>\`**。
 
 ### 第二阶段：输出修订后的本轮正式正文（直接展示给读者）
-紧接在审稿块 \`</details>\` 之后换行，直接输出经过修订打磨的**本轮完整正式正文**。`
+紧接在 \`</details>\` 之后换行，输出经过修订打磨的**本轮完整正式正文**。`
             : `### 第一阶段：输出修订后的本轮正式正文（直接展示给读者）
-先在内部对照${hasUserMessage ? '上一条用户真实输入' : '最新上下文'}与下方 \`<rewrite_feedback_rules>\` 审视 \`<predicted_draft>\`（若走向吻合则精修去 AI 味；若局部偏差则按真实输入调整互动；若用户彻底改变走向则果断作废冲突初稿、严禁残留未发生事实），直接输出修订后的**本轮完整正式正文**。`;
+对照${hasUserMessage ? '用户的最新真实输入（及上下文中的【剧情推进】指令）' : '最新上下文'}与 \`<rewrite_feedback_rules>\` 审视下方 \`<predicted_draft>\`（吻合则精修去 AI 味；局部偏差则按真实输入调整；若用户或剧情推进改变了走向则果断作废冲突初稿、严禁残留未发生事实），直接输出**本轮完整正式正文**。`;
 
         const nextStepTitle = includeAudit ? '第三阶段' : '第二阶段';
         const truncatedNote = prevTruncated
-            ? '\n（注：这份预演初稿末尾曾因长度限制未完全收尾，后半段剧情请自然衔接延展。）'
+            ? '\n（注：这份预演初稿末尾曾因长度限制未完全收尾，后半段剧情请自然延展。）'
             : '';
 
         return `<pipeline_rewrite_directive>
-【流水线审稿重写与下轮预演协议】
-注意：聊天历史中的上一轮角色回复已正式定稿，切勿重复复述上一轮已发生的内容。你在上一轮结束时曾为**本轮**预先起草过一份预测初稿（见下方 \`<predicted_draft>\`）。请在**同一次回复**中严格按顺序完成以下阶段：
+【系统级流水线审稿修订与下轮预演协议（最高执行优先级）】
+注意：历史记录中的上一轮角色回复已定稿，切勿重复上一轮剧情。下方 \`<predicted_draft>\` 是上一轮预先为**本轮**起草的初稿。请在**同一次回复**中严格按顺序完成所有阶段（不可省略末尾的下轮预演块）：
 
 ${auditStep}
-- 严格遵循当前写作预设、角色设定与 \`<rewrite_feedback_rules>\` 中的写作标准；
-- 行文自然连贯，绝不在正文中提及“预测稿”“初稿”“审稿”等元信息；
-- 若当前预设或角色卡要求本轮输出状态栏或变量更新块，请正常放在本轮正式正文的末尾。
+- 严格遵循当前写作预设、角色设定与 \`<rewrite_feedback_rules>\` 写作标准，绝不在正文中提及“初稿”“预测”“修订”等元信息。${contentTagHint}
 
-### ${nextStepTitle}：后台预演下一轮初稿（隐藏块，供下一轮修订使用）
-在本轮正式正文（含本轮状态栏/变量块）完全结束后，换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，在内部预演**下一轮**剧情，最后闭合 \`</details>\`：
-1. 第一行写 \`【预测下轮用户动向】：……\`（顺应本轮结尾情境，推演 {{user}} 最自然、最可能的下一步反应或情境推进，不替 {{user}} 做违背人设的越权决定）；
-2. 换行写 \`【下轮正文初稿】：\`，完整写出下一轮的角色回应与剧情初稿（篇幅与正常单轮正文相当，只写纯正文草稿，不必在预演块内重复附带状态栏或折叠面板）。${mvuRule}
+### ${nextStepTitle}：后台预演下一轮初稿（必写隐藏块，供下一轮修订使用）
+在本轮正式正文完全结束后，**必须**换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，预演**下一轮**内容并闭合 \`</details>\`：
+1. 第一行写 \`【预测下轮用户动向】：……\`（顺应本轮结尾推演 {{user}} 最自然的下一步反应或剧情推进）；
+2. 换行写 \`【下轮正文初稿】：\`，完整写出下一轮的角色回应与剧情初稿（篇幅与单轮正文相当，只写纯正文草稿，不重复写状态栏）。${isolationRule}
 
 <predicted_draft>${truncatedNote}
 ${prevDraft.trim()}
@@ -259,39 +379,58 @@ ${adaptedFeedback ? `\n<rewrite_feedback_rules>\n${adaptedFeedback}\n</rewrite_f
 </pipeline_rewrite_directive>`;
     }
 
-    // Cold Start (Turn 1 or no predicted draft from previous turn)
-    const coldAuditStep = coldStartAudit && adaptedFeedback
-        ? `### 第一阶段：动笔前排雷构思（隐藏块，不展示给读者）
-最先输出 \`<details class="ar-pipeline-stealth"><summary>${AUDIT_MARKER}</summary>\`，对照下方 \`<rewrite_feedback_rules>\` 用 200～400 字快速梳理本轮人物此刻真实的处境、动机与交流目的，避开脸谱化、辩论式台词、媚 {{user}} 与过度机械细节，随后闭合 \`</details>\`。
-
-### 第二阶段：输出本轮正式正文（直接展示给读者）
-紧接在 \`</details>\` 之后换行，直接输出**本轮完整正式正文**（若当前预设或角色卡要求状态栏或变量更新块，正常置于本轮正式正文末尾）。`
-        : `### 第一阶段：输出本轮正式正文（直接展示给读者）
-严格遵循当前写作预设${adaptedFeedback ? '与下方 `<rewrite_feedback_rules>` 的写作要求' : ''}，直接输出**本轮完整正式正文**（若当前预设或角色卡要求状态栏或变量更新块，正常置于本轮正式正文末尾）。`;
-
-    const coldNextStepTitle = coldStartAudit && adaptedFeedback ? '第三阶段' : '第二阶段';
-
+    // Cold Start (First turn or mid-chat activation when previous floor has no nextDraft):
+    // NEVER put any stealth block at the top of Cold Start so formal prose ALWAYS renders visibly from token 1!
     return `<pipeline_rewrite_directive>
-【流水线首轮生成与下轮预演协议】
-当前为流水线启动轮（无上一轮预演草稿）。请在**同一次回复**中严格按顺序完成以下阶段：
+【系统级流水线启动与下轮预演协议（最高执行优先级）】
+当前为流水线启动轮（上一楼无预演草稿）。请在**同一次回复**中严格按顺序完成以下**两个阶段**（切勿把本轮正式正文塞进预演块里，也不可省略第二阶段预演块！）：
 
-${coldAuditStep}
+### 第一阶段：直接输出本轮正式正文（展示给读者）
+遵循当前写作预设、角色人设${adaptedFeedback ? '与下方 `<rewrite_feedback_rules>` 的去 AI 味写作标准' : ''}，**直接输出本轮完整正式正文**（严禁把本轮正文放进 \`${NEXT_DRAFT_MARKER}\` 块内！若预设要求思维链、状态栏或变量/填表块，按预设原格式正常输出）。${contentTagHint}
 
-### ${coldNextStepTitle}：后台预演下一轮初稿（隐藏块，供下一轮审稿重写使用）
-在本轮正式正文（含本轮状态栏/变量块）完全结束后，换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，在内部预演**下一轮**剧情，最后闭合 \`</details>\`：
-1. 第一行写 \`【预测下轮用户动向】：……\`（顺应本轮结尾情境，推演 {{user}} 最自然、最可能的下一步反应或情境推进）；
-2. 换行写 \`【下轮正文初稿】：\`，完整写出下一轮的角色回应与剧情初稿（篇幅与正常单轮正文相当，只写纯正文草稿，不必重复附带状态栏）。${mvuRule}
+### 第二阶段：后台预演下一轮初稿（必写隐藏块，供下一轮审稿修订使用）
+在本轮正式正文完全结束后，**必须**在最末尾换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，在内部预演**下一轮（即玩家下一次回复之后）**的初稿，最后闭合 \`</details>\`：
+1. 第一行写 \`【预测下轮用户动向】：……\`（顺应本轮正式正文的结尾，推演 {{user}} 下一步最可能的反应或情境推进）；
+2. 换行写 \`【下轮正文初稿】：\`，完整写出**下一轮**的角色回应与剧情初稿（篇幅与正常单轮正文相当，只写纯正文草稿，不要写状态栏）。${isolationRule}
 ${adaptedFeedback ? `\n<rewrite_feedback_rules>\n${adaptedFeedback}\n</rewrite_feedback_rules>` : ''}
 </pipeline_rewrite_directive>`;
 }
 
 /**
- * Extra tail appended when the user manually clicks "重写正文" on a single floor while
- * Pipeline Mode is active, so the newly rewritten swipe also primes the next turn's draft.
+ * Extra tail appended when manually clicking "单楼重修 / 重写正文" while Pipeline Mode is active.
  */
 export function buildManualPipelineTail({ hasMvu = false } = {}) {
-    return `\n\n【流水线衔接附加要求】
-当你输出完本轮重写后的完整新正文（及本轮所需的变量更新块/状态栏）后，请在最末尾换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，按新正文结尾的剧情走向预演下一轮初稿（含一行 \`【预测下轮用户动向】：……\` 与完整的 \`【下轮正文初稿】：……\`${hasMvu ? '，严禁在预演块内包含任何变量更新标签' : ''}），最后闭合 \`</details>\`，以便下一轮继续无缝衔接流水线修订。`;
+    return `\n4. **无缝衔接下轮预演**：在本轮精修新正文完全结束后，请在最末尾换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，按新正文结尾走向预演下一轮初稿（含一行 \`【预测下轮用户动向】：……\` 与完整的 \`【下轮正文初稿】：……\`${hasMvu ? '，严禁在预演块内写任何变量更新或填表标签' : ''}），最后闭合 \`</details>\`。`;
+}
+
+/**
+ * Inject directive directly into the assembled Chat Completion messages array right before
+ * any trailing assistant prefill (so bottom preset restrictions cannot override it AND assistant prefill stays intact!).
+ */
+export function injectIntoChatCompletionMessages(messages, directiveOpts) {
+    if (!Array.isArray(messages) || !messages.length) return false;
+    const usesContentTag = detectContentTagPreset(messages);
+    const directive = buildPipelineDirective({ ...directiveOpts, usesContentTag });
+
+    // Remove any earlier IN_CHAT duplicate if already present so we never double-inject
+    for (let i = messages.length - 1; i >= 0; i--) {
+        if (typeof messages[i]?.content === 'string' && messages[i].content.includes('<pipeline_rewrite_directive>')) {
+            messages.splice(i, 1);
+        }
+    }
+
+    // Find insertion slot: right BEFORE any trailing assistant prefill message(s),
+    // so preset jailbreak/prefill ("<thinking>\n" or "<content>") still sits at the very end!
+    let insertIdx = messages.length;
+    while (insertIdx > 0 && messages[insertIdx - 1]?.role === 'assistant') {
+        insertIdx -= 1;
+    }
+
+    messages.splice(insertIdx, 0, {
+        role: 'system',
+        content: directive,
+    });
+    return true;
 }
 
 /**
@@ -382,7 +521,8 @@ export function updateMessageNextDraft(message, nextDraftText) {
 
 /**
  * Resolve which previous AI message supplies <predicted_draft> and which user message
- * represents the current turn's real player input across normal, swipe, and regenerate runs.
+ * represents the current turn's real player input across normal, swipe, and regenerate runs
+ * (including when enabling the plugin mid-conversation at Floor 20+!).
  */
 export function resolvePipelineTurnContext(ctx, generationType) {
     const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
@@ -415,7 +555,6 @@ export function resolvePipelineTurnContext(ctx, generationType) {
             }
             break;
         } else {
-            // Consecutive AI generation without an intervening user message
             prevAiIndex = i;
             prevAiMessage = msg;
             break;
@@ -441,7 +580,7 @@ export function resolvePipelineTurnContext(ctx, generationType) {
 }
 
 /**
- * Inject or clear the IN_CHAT pipeline prompt on SillyTavern's context.
+ * Inject or clear fallback IN_CHAT prompt (used for non-CC backends; removed during quiet requests).
  */
 export function armPipelinePrompt(ctx, directive) {
     if (typeof ctx?.setExtensionPrompt === 'function') {
@@ -493,10 +632,6 @@ export function applyPipelineMaxTokens(requestData, minMaxTokens) {
     }
 }
 
-/**
- * Decorate the active streaming DOM message block with data-ar-phase="audit|prose|draft"
- * so CSS shows a subtle audit badge before prose arrives and hides any unclosed tags.
- */
 export function applyLivePipelineDom(mesIndex, phase) {
     if (!Number.isInteger(mesIndex) || mesIndex < 0 || typeof document === 'undefined') return;
     for (const node of document.querySelectorAll('#chat > .mes[data-ar-phase]')) {
@@ -515,9 +650,6 @@ export function clearLivePipelineDom() {
     }
 }
 
-/**
- * Re-render a single cleaned message block in SillyTavern without scrolling or losing state.
- */
 export function rerenderCleanedMessage(ctx, mesIndex, message) {
     if (!Number.isInteger(mesIndex) || mesIndex < 0 || !message) return;
     const updater = ctx?.updateMessageBlock ?? core?.updateMessageBlock;
@@ -529,28 +661,47 @@ export function rerenderCleanedMessage(ctx, mesIndex, message) {
 }
 
 /**
- * Finalize a completed or stopped pipeline turn: physically strip __AR_AUDIT__ and
- * __AR_NEXT_DRAFT__ from message.mes & swipes[swipeId], archive metadata per swipe,
- * and refresh the message DOM.
+ * Finalize a completed or stopped pipeline turn.
+ * Supports recovering <next_draft> from job.lastStreamedRawText even if a preset's permanent
+ * <content> extraction regex already stripped everything after </content> from message.mes!
  */
 export function settlePipelineMessage(ctx, mesIndex, job, { stopped = false, rerender = true } = {}) {
     const message = ctx?.chat?.[mesIndex];
     if (!message || message.is_user || message.is_system) return null;
 
     const swipeId = message.swipe_id ?? 0;
-    const rawSource = typeof message.mes === 'string' ? message.mes : (message.swipes?.[swipeId] ?? '');
-    const parsed = extractPipelineBlocks(rawSource);
+    const currentMes = typeof message.mes === 'string' ? message.mes : (message.swipes?.[swipeId] ?? '');
+    const parsedFromMes = extractPipelineBlocks(currentMes, { isStopped: stopped });
 
-    // If neither tags were present nor an active job owned this message, do not overwrite unrelated messages.
-    if (!job && !parsed.hadAudit && !parsed.hadNextDraft) return null;
+    // If a preset's permanent AI_OUTPUT regex (e.g. <content> extractor) already stripped
+    // __AR_NEXT_DRAFT__ from message.mes before us, recover nextDraft & audit from raw stream buffer!
+    let recoveredDraft = parsedFromMes.usableNextDraft;
+    let recoveredAudit = parsedFromMes.audit;
+    let recoveredTruncated = parsedFromMes.nextDraftTruncated;
+    let hadStreamDraft = parsedFromMes.hadNextDraft;
 
-    const existing = getPipelineRecord(message, swipeId);
-    let finalProse = parsed.cleanText;
-    if (!finalProse && stopped && parsed.hadAudit) {
-        finalProse = '（已在审稿排雷阶段停止生成，可点击「重写正文」或重新生成本楼）';
+    if (!recoveredDraft && job?.lastStreamedRawText && hasUnstrippedPipelineTags(job.lastStreamedRawText)) {
+        const parsedFromStream = extractPipelineBlocks(job.lastStreamedRawText, { isStopped: stopped });
+        if (parsedFromStream.usableNextDraft) {
+            recoveredDraft = parsedFromStream.usableNextDraft;
+            recoveredTruncated = parsedFromStream.nextDraftTruncated;
+            hadStreamDraft = true;
+        }
+        if (!recoveredAudit && parsedFromStream.audit) {
+            recoveredAudit = parsedFromStream.audit;
+        }
     }
 
-    if (finalProse || parsed.hadAudit || parsed.hadNextDraft) {
+    if (!job && !parsedFromMes.hadAudit && !parsedFromMes.hadNextDraft) return null;
+
+    const existing = getPipelineRecord(message, swipeId);
+    let finalProse = parsedFromMes.cleanText;
+
+    // Ironclad non-destructive protection: NEVER wipe out existing non-empty formal prose!
+    if (!finalProse && stopped && parsedFromMes.hadAudit) {
+        finalProse = '（已在审稿排雷阶段停止生成，可点击「单楼重修」或重新生成本楼）';
+    }
+    if (finalProse && (parsedFromMes.hadAudit || parsedFromMes.hadNextDraft || finalProse !== currentMes)) {
         message.mes = finalProse;
         if (Array.isArray(message.swipes)) {
             message.swipes[swipeId] = finalProse;
@@ -567,18 +718,17 @@ export function settlePipelineMessage(ctx, mesIndex, job, { stopped = false, rer
         coldStart: job ? Boolean(job.coldStart) : Boolean(existing?.coldStart),
         usedDraft: job?.usedDraft || existing?.usedDraft || '',
         usedDraftTruncated: Boolean(job?.usedDraftTruncated ?? existing?.usedDraftTruncated),
-        audit: parsed.audit || existing?.audit || '',
-        nextDraft: parsed.usableNextDraft || (parsed.hadNextDraft ? '' : (existing?.nextDraft || '')),
-        nextDraftPartial: !parsed.usableNextDraft && parsed.nextDraft ? parsed.nextDraft : '',
-        nextDraftTruncated: Boolean(parsed.usableNextDraft && (parsed.nextDraftTruncated || stopped)),
+        audit: recoveredAudit || existing?.audit || '',
+        nextDraft: recoveredDraft || (hadStreamDraft ? '' : (existing?.nextDraft || '')),
+        nextDraftTruncated: Boolean(recoveredDraft && (recoveredTruncated || stopped)),
         stopped: Boolean(stopped || existing?.stopped),
         timing,
         updatedAt: Date.now(),
     }, swipeId);
 
-    if (rerender && (parsed.hadAudit || parsed.hadNextDraft)) {
+    if (rerender && (parsedFromMes.hadAudit || parsedFromMes.hadNextDraft)) {
         rerenderCleanedMessage(ctx, mesIndex, message);
     }
 
-    return { parsed, record, mesIndex, swipeId };
+    return { parsed: parsedFromMes, record, mesIndex, swipeId };
 }

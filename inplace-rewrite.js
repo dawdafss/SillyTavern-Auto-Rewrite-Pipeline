@@ -91,7 +91,12 @@ export function updateInplacePrompts(job, type = 'swipe') {
     // tool exchange, rather than being repeated after its results.
     const tail = getContext().chat.slice(job.index);
     const depth = type === 'swipe' ? 0 : tail.filter(m => !m.is_system || Array.isArray(m.extra?.tool_invocations)).length;
-    const draft = getRegexedString(job.original.mes, regex_placement.AI_OUTPUT, { isPrompt: true, depth: depth + 1 });
+    const regexedDraft = getRegexedString(job.original.mes, regex_placement.AI_OUTPUT, { isPrompt: true, depth: depth + 1 });
+    const rawOriginal = String(job.original.mes ?? '');
+    // Prevent preset prompt-extraction regexes (e.g. <content> strippers) from wiping out the already-cleaned draft!
+    const draft = regexedDraft && regexedDraft.trim().length >= Math.min(40, rawOriginal.trim().length)
+        ? regexedDraft
+        : rawOriginal;
     const feedback = getRegexedString(job.inplaceFeedback, regex_placement.USER_INPUT, { isPrompt: true, depth });
     // Native CC in-chat injection visits newest first (user, assistant), then
     // inserts at the start of chatHistory: assistant draft -> user feedback.

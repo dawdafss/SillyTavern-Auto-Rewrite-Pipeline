@@ -12,8 +12,9 @@ import { canRewriteInplace, prepareInplace, generateInplace, commitInplace, rest
     recoverInplace, ownsInplace, updateInplacePrompts, clearInplacePrompts, getInplaceReply, rememberStoppedInplace } from './inplace-rewrite.js';
 import { REVISION, TEMP, remember, collapse, restore, recover, markStaging, liveReply, showStaging, versionLink, jumpVersion, ownsTail, rememberStoppedFallback } from './revisions.js';
 import {
-    PIPELINE_KEY, extractPipelineBlocks, hasUnstrippedPipelineTags, detectStreamingPhase,
-    buildPipelineDirective, buildManualPipelineTail, getPipelineRecord, setPipelineRecord,
+    PIPELINE_KEY, extractPipelineBlocks, stripManualCritiquePreBlocks, hasUnstrippedPipelineTags,
+    detectStreamingPhase, buildPipelineDirective, wrapManualRewriteFeedback,
+    injectIntoChatCompletionMessages, getPipelineRecord, setPipelineRecord,
     syncPipelineSwipe, updateMessageNextDraft, resolvePipelineTurnContext,
     armPipelinePrompt, clearPipelinePrompt, applyPipelineMaxTokens,
     applyLivePipelineDom, clearLivePipelineDom, settlePipelineMessage,
@@ -22,10 +23,11 @@ import {
 const KEY = 'rewrite_writer';
 const RUNTIME = Symbol.for('st.auto-rewrite.standalone');
 const DEFAULT_FEEDBACK_NAME = '默认修改意见';
-const DEFAULT_FEEDBACK = `上一轮正文我不太满意，请重新认真写一遍。
-我不是让你简单润色、扩写或者替换措辞，而是希望你真正发现上一稿中不自然、不合理、无趣、做作、刻板或者缺乏人物魅力的地方。
-先谈谈你的分析，1500字左右，使用<pre>...<pre> 标签包裹
-然后直接输出完整的新正文`;
+const DEFAULT_FEEDBACK = `请认真审视初稿中不自然、生硬、套路化、AI味重、做作、刻板或缺乏人物活人感的地方，针对性地改好（初稿中原本合理自然的核心情节、生动台词与细节请予以保留，不要为了改而强行推翻合理剧情）：
+1. 人物言行与反应须符合当下真实处境与交流目的，拒绝把日常对话写成句句反驳的辩论赛或相声；
+2. 严禁无依据地媚{{user}}，不要虚构其他角色过去的情感缺失来凸显{{user}}的普通言行；
+3. 心理描写写出具体念头与顾虑，不做空泛的情绪概括器，也不重复翻译读者已经看懂的动作和台词；
+4. 删去监控录像式的分解动作、奇怪的部位限定词与过度精确的修饰语，打破每段“动作+台词+心理解释”的机械模板。`;
 const EXTENDED_FEEDBACK_NAME = '超长加强版修改意见';
 const EXTENDED_FEEDBACK = `上一轮正文我不太满意，请重新认真写一遍。
 我不是让你简单润色、扩写或者替换措辞，而是希望你真正发现上一稿中不自然、不合理、无趣、做作、刻板或者缺乏人物魅力的地方，并有针对性地改好。原本写得好的情节、台词和细节可以直接保留。
@@ -236,6 +238,10 @@ const PREVIOUS_DEFAULT_FEEDBACKS = [
 分析不少于2000字
 
 每部分最后用一两句写出"本轮改法"。正文要照着这些改法写，不能分析完了照旧。`,
+    `上一轮正文我不太满意，请重新认真写一遍。
+我不是让你简单润色、扩写或者替换措辞，而是希望你真正发现上一稿中不自然、不合理、无趣、做作、刻板或者缺乏人物魅力的地方。
+先谈谈你的分析，1500字左右，使用<pre>...<pre> 标签包裹
+然后直接输出完整的新正文`,
 ];
 let installed = false;
 let ui;
@@ -243,6 +249,7 @@ let cycle;
 let pending;
 let running;
 let pipelineJob = null;
+let quietDepth = 0;
 let scheduler;
 let sequence = 0;
 let mvuReadyAt = 0;
@@ -275,8 +282,7 @@ function settings() {
     if (typeof all[KEY].auto !== 'boolean') { all[KEY].auto = true; changed = true; }
     if (!['pipeline', 'serial'].includes(all[KEY].mode)) { all[KEY].mode = 'pipeline'; changed = true; }
     if (typeof all[KEY].pipelineAudit !== 'boolean') { all[KEY].pipelineAudit = true; changed = true; }
-    if (typeof all[KEY].coldStartAudit !== 'boolean') { all[KEY].coldStartAudit = true; changed = true; }
-    if (!Number.isInteger(all[KEY].minMaxTokens) || all[KEY].minMaxTokens < 0) { all[KEY].minMaxTokens = 0; changed = true; }
+    if (!Number.isInteger(all[KEY].minMaxTokens) || all[KEY].minMaxTokens < 0) { all[KEY].minMaxTokens = 6144; changed = true; }
     if (typeof all[KEY].feedback !== 'string' || PREVIOUS_DEFAULT_FEEDBACKS.includes(all[KEY].feedback)) {
         all[KEY].feedback = DEFAULT_FEEDBACK;
         changed = true;
@@ -284,10 +290,12 @@ function settings() {
     if (typeof all[KEY].profileId !== 'string') all[KEY].profileId = '';
     if (typeof all[KEY].model !== 'string') all[KEY].model = '';
     if (ensureFeedbackLibrary(all[KEY], all[KEY].feedback === DEFAULT_FEEDBACK ? DEFAULT_FEEDBACK_NAME : undefined)) changed = true;
-    if (all[KEY].bundledFeedbackVersion !== 2) {
+    if (all[KEY].bundledFeedbackVersion !== 3) {
         const entries = all[KEY].feedbackEntries;
         for (const entry of entries) {
-            if (['常驻修改意见', EXTENDED_FEEDBACK_NAME].includes(entry?.name) && PREVIOUS_DEFAULT_FEEDBACKS.includes(entry.content)) {
+            if (['常驻修改意见', DEFAULT_FEEDBACK_NAME, EXTENDED_FEEDBACK_NAME].includes(entry?.name)
+                && PREVIOUS_DEFAULT_FEEDBACKS.includes(entry.content)
+                && entry.content !== EXTENDED_FEEDBACK) {
                 entry.name = DEFAULT_FEEDBACK_NAME;
                 entry.content = DEFAULT_FEEDBACK;
             }
@@ -297,13 +305,18 @@ function settings() {
                 entries.push(normalizeEntry({ name, content, enabled: false, always: true, order: 2 }));
             }
         }
-        all[KEY].bundledFeedbackVersion = 2;
+        all[KEY].bundledFeedbackVersion = 3;
         changed = true;
     }
     if (all[KEY].pipelineEditionMigrated !== 1) {
         all[KEY].mode = 'pipeline';
         all[KEY].auto = true;
         all[KEY].pipelineEditionMigrated = 1;
+        changed = true;
+    }
+    if (all[KEY].pipelineV41Migrated !== 1) {
+        if (!all[KEY].minMaxTokens) all[KEY].minMaxTokens = 6144;
+        all[KEY].pipelineV41Migrated = 1;
         changed = true;
     }
     if (changed) getContext().saveSettingsDebounced();
@@ -354,6 +367,7 @@ function resetPipelineJob({ clearPrompt = true } = {}) {
     if (clearPrompt) clearPipelinePrompt(getContext());
     clearLivePipelineDom();
     pipelineJob = null;
+    quietDepth = 0;
 }
 
 const beginNotice = () => globalThis[Symbol.for('st.generation-notifications.sequence.v1')]?.begin?.() ?? null;
@@ -369,7 +383,6 @@ function matches(attempt, ctx = getContext(), checkText = true) {
 function latestReply(ctx = getContext()) {
     const message = ctx.chat.at(-1);
     if (!isSingleChat(ctx) || !message || message.is_user || message.is_system) return null;
-    // Allow viewing the active streaming message while pipelineJob is running
     if (!pipelineJob && (!message.mes?.trim() || message.mes.trim() === '...')) return null;
     return { key: chatKey(ctx), index: ctx.chat.length - 1, message, text: message.mes ?? '', swipeId: message.swipe_id ?? 0 };
 }
@@ -382,10 +395,7 @@ function resolveFeedbackText(key = chatKey()) {
     const feedback = quickText
         ? (quickMode === 'replace' || !baseFeedback
             ? quickText
-            : `${baseFeedback}
-
-【本轮即时修改意见（最高优先级）】
-${quickText}`)
+            : `${baseFeedback}\n\n【本轮即时修改意见（最高优先级）】\n${quickText}`)
         : baseFeedback;
     return { feedback, quickText, baseFeedback };
 }
@@ -467,7 +477,7 @@ async function saveEditedNextDraft(reply, nextText) {
     else await ctx.saveChat();
     setStatus(String(nextText ?? '').trim()
         ? '已保存下轮预测初稿修改，下一楼将按新草稿修订'
-        : '已清空下轮预测初稿，下一楼将按冷启动生成');
+        : '已清空下轮预测初稿，下一楼将按启动轮生成');
     ui?.refresh();
 }
 
@@ -612,29 +622,54 @@ function appendFeedback(ctx, text, job) {
 }
 
 function sanitizeManualRewriteOutput(last, job) {
-    if (!last || (!job.primeNextDraft && !hasUnstrippedPipelineTags(last.mes))) return;
-    const parsed = extractPipelineBlocks(last.mes);
-    if (parsed.cleanText) {
-        last.mes = parsed.cleanText;
+    if (!last) return;
+    // Also check raw stream text if a permanent preset regex stripped trailing next_draft!
+    let rawForDraft = last.mes ?? '';
+    const parsed = extractPipelineBlocks(rawForDraft, { isStopped: Boolean(job.stopRequested) });
+    let recoveredDraft = parsed.usableNextDraft;
+    let recoveredAudit = parsed.audit;
+    let recoveredTruncated = parsed.nextDraftTruncated;
+
+    if (!recoveredDraft && job.lastStreamedRawText && hasUnstrippedPipelineTags(job.lastStreamedRawText)) {
+        const streamParsed = extractPipelineBlocks(job.lastStreamedRawText, { isStopped: Boolean(job.stopRequested) });
+        if (streamParsed.usableNextDraft) {
+            recoveredDraft = streamParsed.usableNextDraft;
+            recoveredTruncated = streamParsed.nextDraftTruncated;
+        }
+        if (!recoveredAudit && streamParsed.audit) recoveredAudit = streamParsed.audit;
+    }
+
+    // Strip any legacy <pre>...</pre> / <pre>...<pre> critique boxes so raw meta-analysis never leaks into chat!
+    const preStripped = stripManualCritiquePreBlocks(parsed.cleanText || rawForDraft);
+    const finalClean = preStripped.cleanText;
+    if (preStripped.critique) {
+        recoveredAudit = [recoveredAudit, preStripped.critique].filter(Boolean).join('\n\n');
+    }
+
+    if (finalClean) {
+        last.mes = finalClean;
         if (job.inplace && Number.isInteger(job.targetSwipe) && Array.isArray(last.swipes) && last.swipes[job.targetSwipe] !== undefined) {
-            last.swipes[job.targetSwipe] = parsed.cleanText;
+            last.swipes[job.targetSwipe] = finalClean;
         }
     }
-    const priorRecord = getPipelineRecord(job.original, job.attempt.swipeId);
-    last.extra ??= {};
-    last.extra[PIPELINE_KEY] = {
-        id: job.id,
-        mode: 'manual+pipeline',
-        coldStart: false,
-        usedDraft: priorRecord?.usedDraft || job.attempt.text || '',
-        usedDraftTruncated: false,
-        audit: parsed.audit || priorRecord?.audit || '',
-        nextDraft: parsed.usableNextDraft || priorRecord?.nextDraft || '',
-        nextDraftTruncated: Boolean(parsed.usableNextDraft && (parsed.nextDraftTruncated || job.stopRequested)),
-        stopped: Boolean(job.stopRequested),
-        timing: { ...job.timing, finishedAt: job.timing.finishedAt ?? Date.now() },
-        updatedAt: Date.now(),
-    };
+
+    if (job.primeNextDraft || recoveredDraft || recoveredAudit) {
+        const priorRecord = getPipelineRecord(job.original, job.attempt.swipeId);
+        last.extra ??= {};
+        last.extra[PIPELINE_KEY] = {
+            id: job.id,
+            mode: 'manual+pipeline',
+            coldStart: false,
+            usedDraft: job.attempt.text || priorRecord?.usedDraft || '',
+            usedDraftTruncated: false,
+            audit: recoveredAudit || priorRecord?.audit || '',
+            nextDraft: recoveredDraft || priorRecord?.nextDraft || '',
+            nextDraftTruncated: Boolean(recoveredDraft && (recoveredTruncated || job.stopRequested)),
+            stopped: Boolean(job.stopRequested),
+            timing: { ...job.timing, finishedAt: job.timing.finishedAt ?? Date.now() },
+            updatedAt: Date.now(),
+        };
+    }
 }
 
 async function rewrite(attempt, automatic = true, notice = null) {
@@ -653,16 +688,19 @@ async function rewrite(attempt, automatic = true, notice = null) {
         key: attempt.key, index: attempt.index, attempt, source: attempt.message,
         original: structuredClone(attempt.message), prefix: ctx.chat.slice(0, attempt.index),
         cancelled: false, generating: false, automatic, primeNextDraft,
+        lastStreamedRawText: '',
         notice: notice ?? beginNotice(), quickUsedText: quickText,
         timing: { startedAt: automatic && Number.isFinite(firstStarted) ? Math.min(firstStarted, now) : now, rewriteStartedAt: now },
     };
     running = job;
-    setStatus('正在准备单楼重写');
+    setStatus('正在准备同剧情精修');
     try {
         prepareMvu(job);
-        const instruction = feedback
-            + (job.mvu?.active ? mvuFeedback : '')
-            + (primeNextDraft ? buildManualPipelineTail({ hasMvu: Boolean(job.mvu?.active) }) : '');
+        const wrappedFeedback = wrapManualRewriteFeedback(feedback, {
+            primeNextDraft,
+            hasMvu: Boolean(job.mvu?.active),
+        });
+        const instruction = wrappedFeedback + (job.mvu?.active ? mvuFeedback : '');
         if (canRewriteInplace()) {
             await prepareInplace(job, instruction);
         } else {
@@ -690,7 +728,7 @@ async function rewrite(attempt, automatic = true, notice = null) {
         job.route = routing.acquire({ ...settings() }, () => sameJob(job) && job.generating && !mvuBusy());
         job.networkLabelAtStart = document.querySelector('#generation_network_status > [role="status"]');
         job.generating = true;
-        setStatus(`${automatic ? '正在自动重写' : '正在重写'} · ${job.route.label}`);
+        setStatus(`${automatic ? '正在自动重写' : '正在单楼重修'} · ${job.route.label}`);
         let last;
         try {
             if (job.inplace) last = await generateInplace(job);
@@ -712,14 +750,13 @@ async function rewrite(attempt, automatic = true, notice = null) {
         job.timing.finishedAt ??= Date.now();
         if (job.inplace) await commitInplace(job, last);
         else await collapse(job, last);
-        // Ensure swipe_info also mirrors PIPELINE_KEY after commitInplace / collapse
         if (last.extra?.[PIPELINE_KEY]) {
             setPipelineRecord(job.source, last.extra[PIPELINE_KEY], job.source.swipe_id ?? 0);
             await ctx.saveChat();
         }
         job.completed = true;
         if (!job.stopRequested && !job.cancelled) consumeQuickDraftIfMatch(job.key, job.quickUsedText);
-        setStatus(job.stopRequested ? '已停止，当前重写稿已保留，原稿仍在上一版' : '重写已完成，原稿已保存为上一版');
+        setStatus(job.stopRequested ? '已停止，当前重修稿已保留，原稿仍在上一版' : '单楼重修完成，原稿已保存在上一版');
         if (job.mvuPending) {
             globalThis.toastr?.info(job.stopRequested
                 ? '重写稿已保留；变量尚未解析完成，暂沿用本轮初始状态，请在正文完整后重新解析变量。'
@@ -752,27 +789,36 @@ async function rewrite(attempt, automatic = true, notice = null) {
     }
 }
 
-function startPipelineGeneration(ctx, type) {
+function buildCurrentDirectiveOptions(ctx, type, key) {
     const s = settings();
-    const key = chatKey(ctx);
     const turnCtx = resolvePipelineTurnContext(ctx, type);
     const { feedback: rawFeedback, quickText } = resolveFeedbackText(key);
     const feedback = rawFeedback || DEFAULT_FEEDBACK;
     const hasMvu = Boolean(globalThis.Mvu);
+    return {
+        turnCtx,
+        quickText,
+        directiveOpts: {
+            prevDraft: turnCtx.prevDraft,
+            prevTruncated: turnCtx.prevTruncated,
+            feedback,
+            includeAudit: s.pipelineAudit,
+            hasUserMessage: Boolean(turnCtx.userMessage),
+            hasMvu,
+        },
+    };
+}
 
-    const directive = buildPipelineDirective({
-        prevDraft: turnCtx.prevDraft,
-        prevTruncated: turnCtx.prevTruncated,
-        feedback,
-        includeAudit: s.pipelineAudit,
-        coldStartAudit: s.coldStartAudit,
-        hasUserMessage: Boolean(turnCtx.userMessage),
-        hasMvu,
-    });
+function startPipelineGeneration(ctx, type) {
+    const key = chatKey(ctx);
+    const { turnCtx, quickText, directiveOpts } = buildCurrentDirectiveOptions(ctx, type, key);
 
-    if (!armPipelinePrompt(ctx, directive)) {
+    // For non-OpenAI (Text Completion) backends, arm IN_CHAT fallback; for Chat Completion,
+    // CHAT_COMPLETION_PROMPT_READY injects right before any assistant prefill for maximum preset compatibility!
+    if (ctx.mainApi !== 'openai') {
+        armPipelinePrompt(ctx, buildPipelineDirective(directiveOpts));
+    } else {
         clearPipelinePrompt(ctx);
-        return false;
     }
 
     const now = Date.now();
@@ -784,6 +830,9 @@ function startPipelineGeneration(ctx, type) {
         usedDraft: turnCtx.prevDraft,
         usedDraftTruncated: turnCtx.prevTruncated,
         expectedIndex: turnCtx.targetAiIndex,
+        directiveOpts,
+        promptInjected: ctx.mainApi !== 'openai',
+        lastStreamedRawText: '',
         phase: 'waiting',
         settled: false,
         quickUsedText: quickText,
@@ -791,27 +840,35 @@ function startPipelineGeneration(ctx, type) {
     };
 
     setStatus(pipelineJob.coldStart
-        ? '首轮冷启动 · 正在生成本轮正文并预演下轮'
+        ? '启动轮生成中 · 正在输出本轮正文并预演下轮'
         : '流水线运行中 · 正在修订预演初稿并预生成下轮');
     return true;
 }
 
 function updateLivePipelineProgress(streamText) {
-    if (!pipelineJob || pipelineJob.settled) return;
+    if (typeof streamText === 'string' && streamText) {
+        if (pipelineJob && !pipelineJob.settled && quietDepth === 0 && !mvuBusy()) {
+            pipelineJob.lastStreamedRawText = streamText;
+        }
+        if (running && running.generating && !mvuBusy()) {
+            running.lastStreamedRawText = streamText;
+        }
+    }
+    if (!pipelineJob || pipelineJob.settled || quietDepth > 0 || mvuBusy()) return;
     const ctx = getContext();
     if (chatKey(ctx) !== pipelineJob.key) return;
     const stream = ctx.streamingProcessor;
     const mesIndex = Number.isInteger(stream?.messageId)
         ? stream.messageId
         : (ctx.chat.length - 1 >= 0 && !ctx.chat.at(-1)?.is_user ? ctx.chat.length - 1 : pipelineJob.expectedIndex);
-    const raw = typeof streamText === 'string' && streamText
+    const raw = (typeof streamText === 'string' && streamText)
         ? streamText
-        : (ctx.chat[mesIndex]?.mes ?? '');
+        : (pipelineJob.lastStreamedRawText || ctx.chat[mesIndex]?.mes || '');
     const nextPhase = detectStreamingPhase(raw);
     if (nextPhase !== pipelineJob.phase) {
         pipelineJob.phase = nextPhase;
         if (nextPhase === 'audit') {
-            setStatus(pipelineJob.coldStart ? '🔍 首轮动笔前排雷构思中…' : '🔍 正在核对输入偏差与审稿排雷…');
+            setStatus('🔍 正在核对输入偏差与审稿排雷…');
         } else if (nextPhase === 'prose') {
             setStatus(pipelineJob.coldStart ? '✍️ 正在输出本轮正式正文…' : '✍️ 正在输出修订后的本轮正文…');
         } else if (nextPhase === 'draft') {
@@ -850,13 +907,13 @@ function finishActivePipeline({ messageIndex = null, stopped = false } = {}) {
         if (stopped) {
             setStatus(hasNext
                 ? '已停止 · 本轮正文与部分下轮草稿已保留'
-                : '已停止 · 本轮正文已保留（下一楼将自动冷启动）');
+                : '已停止 · 本轮正文已保留（下一楼将自动走启动轮）');
         } else if (hasNext) {
             setStatus(truncated
-                ? '本轮已修订 · 下轮草稿被长度截断（建议调高最大回复长度）'
-                : (job.coldStart ? '首轮已完成 · 下轮预测初稿已就绪' : '流水线修订完成 · 下轮预测初稿已就绪'));
+                ? '本轮已完成 · 下轮草稿末尾截断（建议调高最大回复长度）'
+                : (job.coldStart ? '启动轮已完成 · 下轮预测初稿已就绪' : '流水线修订完成 · 下轮预测初稿已就绪'));
         } else {
-            setStatus('本轮正文已完成（未提取到下轮预测草稿，下轮将走冷启动）');
+            setStatus('本轮正文已完成（未检出下轮预测草稿，下轮将自动走启动轮）');
         }
     }
     ui?.sync();
@@ -867,7 +924,6 @@ function finishActivePipeline({ messageIndex = null, stopped = false } = {}) {
 async function recoverInterrupted() {
     if (!installed || running || pipelineJob || !isIdle()) return;
     try {
-        // Also clean up any unstripped pipeline stealth tags left by a hard browser reload mid-stream
         const ctx = getContext();
         let cleanedTail = false;
         for (let i = Math.max(0, ctx.chat.length - 3); i < ctx.chat.length; i++) {
@@ -887,6 +943,14 @@ async function recoverInterrupted() {
     }
     catch (error) { console.error('[Auto Rewrite] Recovery', error); }
     ui?.refresh();
+}
+
+function isBackgroundSubGeneration(type, options) {
+    return type === 'quiet'
+        || type === 'impersonate'
+        || typeof options?.quiet_prompt === 'string'
+        || Boolean(options?.quiet)
+        || mvuBusy();
 }
 
 export function enable() {
@@ -922,7 +986,7 @@ export function enable() {
         onRefreshMainModels: signal => routing.refreshModels({ profileId: '', model: '' }, signal),
         onMutation: () => {
             if (running) markStaging(running);
-            if (pipelineJob) updateLivePipelineProgress();
+            if (pipelineJob && quietDepth === 0) updateLivePipelineProgress();
         },
         onAuto: value => {
             settings().auto = value;
@@ -953,29 +1017,59 @@ export function enable() {
         if (rebindCharacter(settings(), oldAvatar, newAvatar)) getContext().saveSettingsDebounced();
         ui?.sync(); ui?.refresh();
     });
+
+    // Penetrate bottom preset restrictions & preserve assistant prefill on Chat Completion!
+    const promptReadyEvent = events.CHAT_COMPLETION_PROMPT_READY || 'chat_completion_prompt_ready';
+    subscribe(promptReadyEvent, eventData => {
+        if (!eventData || eventData.dryRun || quietDepth > 0 || mvuBusy() || running) return;
+        if (!pipelineJob || pipelineJob.settled) return;
+        const ctx = getContext();
+        if (chatKey(ctx) !== pipelineJob.key || !Array.isArray(eventData.chat)) return;
+        // Refresh turn context right before prompt finalization so any pre-generation database/helper changes are respected
+        const { turnCtx, directiveOpts } = buildCurrentDirectiveOptions(ctx, pipelineJob.type, pipelineJob.key);
+        pipelineJob.coldStart = !turnCtx.hasPredictedDraft;
+        pipelineJob.usedDraft = turnCtx.prevDraft;
+        pipelineJob.usedDraftTruncated = turnCtx.prevTruncated;
+        pipelineJob.directiveOpts = directiveOpts;
+        if (injectIntoChatCompletionMessages(eventData.chat, directiveOpts)) {
+            pipelineJob.promptInjected = true;
+        }
+    });
+
     if (events.CHAT_COMPLETION_SETTINGS_READY) {
         subscribe(events.CHAT_COMPLETION_SETTINGS_READY, data => {
-            if (pipelineJob && !pipelineJob.settled && !mvuBusy()) {
+            if (quietDepth > 0 || mvuBusy() || running) return;
+            if (pipelineJob && !pipelineJob.settled) {
+                // Fallback injection if an older SillyTavern version lacked CHAT_COMPLETION_PROMPT_READY
+                if (!pipelineJob.promptInjected && Array.isArray(data?.messages)) {
+                    injectIntoChatCompletionMessages(data.messages, pipelineJob.directiveOpts);
+                    pipelineJob.promptInjected = true;
+                }
                 applyPipelineMaxTokens(data, settings().minMaxTokens);
             }
         });
     }
     if (events.STREAM_TOKEN_RECEIVED) {
         subscribe(events.STREAM_TOKEN_RECEIVED, text => {
-            if (pipelineJob && !pipelineJob.settled) updateLivePipelineProgress(text);
+            updateLivePipelineProgress(text);
         });
     }
     subscribe(events.GENERATION_STARTED, (type, options, dryRun) => {
         if (dryRun) return;
-        if (mvuBusy()) {
-            if (running?.inplace) clearInplacePrompts(running);
+        // Critical isolation: background sub-requests (database plot progression, memory table fill,
+        // TavernHelper scripts, MVU extra variable analysis) must NEVER kill an active pipelineJob
+        // and must NEVER receive pipeline rewrite instructions!
+        if (isBackgroundSubGeneration(type, options)) {
+            if (running?.inplace && type === 'quiet') clearInplacePrompts(running);
             clearPipelinePrompt(getContext());
+            if (pipelineJob && !pipelineJob.settled) {
+                quietDepth += 1;
+            }
             return;
         }
         if (running) {
             clearPipelinePrompt(getContext());
             if (running.inplace) {
-                if (type === 'quiet') { clearInplacePrompts(running); return; }
                 const rootSwipe = running.awaitingNativeSwipe && !running.nativeStarted && type === 'swipe';
                 const toolContinuation = running.nativeStarted && type === 'normal' && ownsInplace(running)
                     && getContext().chat.slice(running.index + 1).some(m => Array.isArray(m.extra?.tool_invocations));
@@ -994,9 +1088,10 @@ export function enable() {
             return;
         }
 
+        quietDepth = 0;
         const ctx = getContext();
         const s = settings();
-        const eligible = [undefined, 'normal', 'regenerate', 'swipe'].includes(type) && isSingleChat(ctx);
+        const eligible = [undefined, '', 'normal', 'regenerate', 'swipe'].includes(type) && isSingleChat(ctx);
 
         if (s.mode === 'pipeline') {
             clearPending();
@@ -1023,11 +1118,11 @@ export function enable() {
         ui?.refresh();
     });
     subscribe(events.MESSAGE_RECEIVED, (id, type) => {
-        if (pipelineJob && !pipelineJob.settled && type !== 'quiet' && type !== 'first_message') {
+        if (type === 'quiet' || quietDepth > 0 || mvuBusy()) return;
+        if (pipelineJob && !pipelineJob.settled && type !== 'first_message') {
             finishActivePipeline({ messageIndex: Number(id), stopped: false });
             return;
         }
-        // Safety net: strip stealth tags even if pipelineJob state was lost
         const ctx = getContext();
         const receivedMsg = ctx.chat[Number(id)];
         if (!running && receivedMsg && !receivedMsg.is_user && !receivedMsg.is_system && hasUnstrippedPipelineTags(receivedMsg.mes)) {
@@ -1035,7 +1130,7 @@ export function enable() {
         }
 
         if (running?.generating && !running.generationFinished && !running.stopRequested
-            && type !== 'quiet' && sameJob(running) && Number(id) === ctx.chat.length - 1
+            && sameJob(running) && Number(id) === ctx.chat.length - 1
             && (running.inplace ? ownsInplace(running) : ownsTail(running))) {
             running.replyReceived = true;
             setStatus(mvuBusy() ? '正文已收到，正在解析 MVU 变量' : '正文已收到，正在完成酒馆收尾');
@@ -1053,6 +1148,13 @@ export function enable() {
         queue();
     }, { first: true });
     subscribe(events.GENERATION_ENDED, () => {
+        if (quietDepth > 0) {
+            quietDepth = Math.max(0, quietDepth - 1);
+            if (quietDepth === 0 && pipelineJob && !pipelineJob.settled && getContext().mainApi !== 'openai') {
+                armPipelinePrompt(getContext(), buildPipelineDirective(pipelineJob.directiveOpts));
+            }
+            return;
+        }
         if (pipelineJob && !pipelineJob.settled) {
             finishActivePipeline({ stopped: false });
         } else if (!pipelineJob) {
@@ -1082,6 +1184,7 @@ export function enable() {
     });
     subscribe(events.GENERATION_STOPPED, generationId => {
         if (typeof generationId === 'string' && generationId) return;
+        quietDepth = 0;
         if (pipelineJob && !pipelineJob.settled) {
             const outcome = finishActivePipeline({ stopped: true });
             if (outcome) {
