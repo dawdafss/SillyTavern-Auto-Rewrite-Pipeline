@@ -342,7 +342,7 @@ export function createRewriteUI({
                     <div class="auto-rewrite-update-text">
                         <div class="auto-rewrite-update-title">
                             <b data-update-headline>正文重写 · 流水线版</b>
-                            <span class="auto-rewrite-version-pill" data-version-pill>v4.2.1</span>
+                            <span class="auto-rewrite-version-pill" data-version-pill>v4.3.0</span>
                             <span class="auto-rewrite-update-new-pill" data-remote-pill hidden></span>
                         </div>
                         <small data-update-message>正在检查版本状态…</small>
@@ -517,7 +517,7 @@ export function createRewriteUI({
         const settings = getSettings();
         const route = getRouting();
         const viewState = getView();
-        const upd = getUpdateState?.() ?? { currentVersion: '4.2.1', status: 'idle', hasUpdate: false, message: '' };
+        const upd = getUpdateState?.() ?? { currentVersion: '4.3.0', status: 'idle', hasUpdate: false, message: '' };
         const busy = viewState.busy || viewState.pipelineBusy;
         const isPipeline = settings.mode === 'pipeline';
         library.sync();
@@ -861,7 +861,7 @@ export function createRewriteUI({
         dialog.setAttribute('aria-label', '正文重写设置');
         const heading = document.createElement('div');
         heading.className = 'auto-rewrite-dialog-heading';
-        heading.innerHTML = '<div><small>PIPELINE &amp; REWRITE</small><h3 class="auto-rewrite-heading-row"><span>正文重写设置</span><span class="auto-rewrite-version-pill" data-dialog-version>v4.2.1</span></h3></div><button type="button" class="auto-rewrite-icon-button" aria-label="关闭设置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
+        heading.innerHTML = '<div><small>PIPELINE &amp; REWRITE</small><h3 class="auto-rewrite-heading-row"><span>正文重写设置</span><span class="auto-rewrite-version-pill" data-dialog-version>v4.3.0</span></h3></div><button type="button" class="auto-rewrite-icon-button" aria-label="关闭设置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
         const form = controls();
         const activeDialog = dialog;
         let backdropPressed = false;
@@ -1092,7 +1092,7 @@ export function createRewriteUI({
         if (gearBtn) {
             gearBtn.title = updNow?.hasUpdate
                 ? `重写设置（v${updNow.currentVersion} → 发现新版本，点击打开一键更新）`
-                : `重写设置（当前版本 v${updNow?.currentVersion || '4.2.1'}）`;
+                : `重写设置（当前版本 v${updNow?.currentVersion || '4.3.0'}）`;
         }
         const autoToggle = bar.querySelector('[data-auto]');
         autoToggle.checked = getSettings().auto;
@@ -1167,7 +1167,7 @@ export function createRewriteUI({
             settingsEntry = document.createElement('div');
             settingsEntry.id = 'auto-rewrite-settings-entry';
             settingsEntry.className = 'extension_container auto-rewrite-entry';
-            settingsEntry.innerHTML = '<span class="auto-rewrite-entry-icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><span class="auto-rewrite-entry-title">正文重写 · 流水线 <small class="auto-rewrite-entry-ver" data-entry-version>v4.2.1</small></span><button type="button" class="menu_button auto-rewrite-entry-button" aria-label="打开正文重写设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="auto-rewrite-settings-dialog"><span class="auto-rewrite-entry-upd" data-entry-update-dot hidden>有更新</span><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>设置</span></button>';
+            settingsEntry.innerHTML = '<span class="auto-rewrite-entry-icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><span class="auto-rewrite-entry-title">正文重写 · 流水线 <small class="auto-rewrite-entry-ver" data-entry-version>v4.3.0</small></span><button type="button" class="menu_button auto-rewrite-entry-button" aria-label="打开正文重写设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="auto-rewrite-settings-dialog"><span class="auto-rewrite-entry-upd" data-entry-update-dot hidden>有更新</span><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>设置</span></button>';
             settingsEntry.querySelector('button').addEventListener('click', openSettings);
             settingsTarget.append(settingsEntry);
         }

@@ -25,12 +25,17 @@ const KEY = 'rewrite_writer_pipeline';
 const LEGACY_KEY = 'rewrite_writer';
 const RUNTIME = Symbol.for('st.auto-rewrite.standalone');
 const SELF_TOKEN = Symbol('st.auto-rewrite.pipeline.v421');
-const DEFAULT_FEEDBACK_NAME = '默认修改意见';
-const DEFAULT_FEEDBACK = `请认真审视初稿中不自然、生硬、套路化、AI味重、做作、刻板或缺乏人物活人感的地方，针对性地改好（初稿中原本合理自然的核心情节、生动台词与细节请予以保留，不要为了改而强行推翻合理剧情）：
-1. 人物言行与反应须符合当下真实处境与交流目的，拒绝把日常对话写成句句反驳的辩论赛或相声；
-2. 严禁无依据地媚{{user}}，不要虚构其他角色过去的情感缺失来凸显{{user}}的普通言行；
-3. 心理描写写出具体念头与顾虑，不做空泛的情绪概括器，也不重复翻译读者已经看懂的动作和台词；
-4. 删去监控录像式的分解动作、奇怪的部位限定词与过度精确的修饰语，打破每段“动作+台词+心理解释”的机械模板。`;
+const DEFAULT_FEEDBACK_NAME = '默认修改意见（尊重世界书与预设）';
+const DEFAULT_FEEDBACK = `请在【100% 服从当前角色卡人设、已激活的世界书设定与写作预设文风】的前提下，审视初稿中由于模型偷懒惯性产生的不自然、套路化、AI 味重或缺乏活人感的地方并针对性打磨（初稿中合理精彩的情节与细节请直接保留，凡与角色卡、世界书或预设要求冲突的通用建议一律让位于原设定）：
+1. 情感与互动严格贴合设定：若角色卡或世界书本身设定了痴迷、宠溺、顺从、倒贴或高欲望发情体质，请大大方方写透、写出该角色独有的鲜活张力与魅力，绝不压制或淡化设定好感；仅当设定并无此类倾向时，才剔除脱离人设的无脑惯性讨好与突兀心动。
+2. 自然鲜活的台词：除非人物设定或预设另有要求，台词应贴合角色此刻真实的交流目的与情绪状态，避免把日常互动写成句句反驳的机械辩论赛或说教。
+3. 具体可感的心理与欲望：写出人物贴合自身经历与当下情境的真实念头、渴望或顾虑，少用“难以言喻的情绪、心头一震”等空泛套话，也不要用旁白把读者已经看懂的台词和动作再重复翻译一遍。
+4. 尊重预设文风，剔除廉价套话：若当前写作预设或世界书专门要求了慢镜头特写、细致动作拆解或特定段落结构，请严格按预设执行并写得更具画面感；仅删去纯粹凑字数的无聊过场，以及“喉结滚动、指节发白、眼神像扇形统计图”等泛滥的 AI 陈词滥调。`;
+const PURE_POLISH_FEEDBACK_NAME = '纯润色去AI套话（完全不干涉好感与动作尺度）';
+const PURE_POLISH_FEEDBACK = `完全保留初稿的剧情走向、人物好感态度、亲密尺度以及当前预设/世界书要求的所有描写方式，不做任何路线或人设纠偏，仅做纯粹的文笔去 AI 味精修：
+1. 删去“指节发白、喉结上下滚动、嘴角勾起一抹弧度、难以言喻的意味、空气仿佛凝固”等高频 AI 模板套话，换成更贴合当前语境的自然鲜活表达；
+2. 消除旁白对台词和动作的重复解释（不要角色刚说完一句话，旁白又把这句话的意思复述总结一遍）；
+3. 让句子节奏长短错落、衔接顺畅自然，消除生硬的翻译腔与机械分段感。`;
 const EXTENDED_FEEDBACK_NAME = '超长加强版修改意见';
 const EXTENDED_FEEDBACK = `上一轮正文我不太满意，请重新认真写一遍。
 我不是让你简单润色、扩写或者替换措辞，而是希望你真正发现上一稿中不自然、不合理、无趣、做作、刻板或者缺乏人物魅力的地方，并有针对性地改好。原本写得好的情节、台词和细节可以直接保留。
@@ -153,6 +158,11 @@ const EXTENDED_FEEDBACK = `上一轮正文我不太满意，请重新认真写�
 然后直接输出完整的新正文`;
 const PREVIOUS_DEFAULT_FEEDBACKS = [
     EXTENDED_FEEDBACK,
+    `请认真审视初稿中不自然、生硬、套路化、AI味重、做作、刻板或缺乏人物活人感的地方，针对性地改好（初稿中原本合理自然的核心情节、生动台词与细节请予以保留，不要为了改而强行推翻合理剧情）：
+1. 人物言行与反应须符合当下真实处境与交流目的，拒绝把日常对话写成句句反驳的辩论赛或相声；
+2. 严禁无依据地媚{{user}}，不要虚构其他角色过去的情感缺失来凸显{{user}}的普通言行；
+3. 心理描写写出具体念头与顾虑，不做空泛的情绪概括器，也不重复翻译读者已经看懂的动作和台词；
+4. 删去监控录像式的分解动作、奇怪的部位限定词与过度精确的修饰语，打破每段“动作+台词+心理解释”的机械模板。`,
     `上一轮正文我不太满意，请认真重写一遍。
 不要只是简单润色、扩写或换词，而是真正找出上一稿中不自然、生硬、注水、刻板、媚{{user}}、无趣，以及存在逻辑或常识错误的地方，有针对性地改好。原本写得自然、有趣、合理的情节、台词和细节直接保留，不必为了重写而故意推翻。
 ---
@@ -304,22 +314,26 @@ function settings() {
     if (typeof all[KEY].profileId !== 'string') all[KEY].profileId = '';
     if (typeof all[KEY].model !== 'string') all[KEY].model = '';
     if (ensureFeedbackLibrary(all[KEY], all[KEY].feedback === DEFAULT_FEEDBACK ? DEFAULT_FEEDBACK_NAME : undefined)) changed = true;
-    if (all[KEY].bundledFeedbackVersion !== 3) {
+    if (all[KEY].bundledFeedbackVersion !== 4) {
         const entries = all[KEY].feedbackEntries;
         for (const entry of entries) {
-            if (['常驻修改意见', DEFAULT_FEEDBACK_NAME, EXTENDED_FEEDBACK_NAME].includes(entry?.name)
+            if (['常驻修改意见', '默认修改意见', DEFAULT_FEEDBACK_NAME, EXTENDED_FEEDBACK_NAME].includes(entry?.name)
                 && PREVIOUS_DEFAULT_FEEDBACKS.includes(entry.content)
                 && entry.content !== EXTENDED_FEEDBACK) {
                 entry.name = DEFAULT_FEEDBACK_NAME;
                 entry.content = DEFAULT_FEEDBACK;
             }
         }
-        for (const [name, content] of [[DEFAULT_FEEDBACK_NAME, DEFAULT_FEEDBACK], [EXTENDED_FEEDBACK_NAME, EXTENDED_FEEDBACK]]) {
+        for (const [name, content] of [
+            [DEFAULT_FEEDBACK_NAME, DEFAULT_FEEDBACK],
+            [PURE_POLISH_FEEDBACK_NAME, PURE_POLISH_FEEDBACK],
+            [EXTENDED_FEEDBACK_NAME, EXTENDED_FEEDBACK],
+        ]) {
             if (!entries.some(entry => entry?.content === content)) {
                 entries.push(normalizeEntry({ name, content, enabled: false, always: true, order: 2 }));
             }
         }
-        all[KEY].bundledFeedbackVersion = 3;
+        all[KEY].bundledFeedbackVersion = 4;
         changed = true;
     }
     if (all[KEY].pipelineEditionMigrated !== 1) {

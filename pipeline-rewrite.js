@@ -299,11 +299,11 @@ export function wrapManualRewriteFeedback(rawFeedback, { primeNextDraft = false,
     const tail = primeNextDraft ? buildManualPipelineTail({ hasMvu }) : '';
     return `【单楼同剧情精修指令】
 请对紧邻的上一条助手回复（即当前楼层原稿）进行**精修重写**：
-1. **保留原稿核心剧情骨架**：除非下方的【即时修改意见】明确要求更改剧情走向，否则必须保留原稿已经发生的**核心事件、场景推进、人物关键决定与互动结果**，不要推倒重来编造一段完全无关的新剧情！
-2. **重点打磨文笔与活人感**：集中修正原稿中生硬、油腻、套路化、AI 味重、台词像辩论、细节机械过度、人物脸谱化或无依据媚 {{user}} 的表达，让人物反应和对话自然鲜活。
+1. **玩家设定主权最高（严禁逆反世界书与预设）**：上下文中的**角色卡人设、已激活的世界书（World Info）条目、以及当前写作预设的文风/尺度/排版要求**拥有最高创作主权！下方的 \`<rewrite_feedback_rules>\` 仅用于剔除“设定未要求、纯属模型偷懒产生的 AI 机械套话”。凡是角色卡、世界书或预设明确设定或鼓励的内容（例如：特定的痴迷/倒贴/高欲望发情设定、慢镜头动作分解文风、特定状态栏等），必须 100% 忠实保留并写得更有张力，绝不可用通用审稿规则去压制玩家自己的设定！（仅【本轮即时修改意见】可临时覆盖）
+2. **保留原稿核心剧情骨架**：除非【本轮即时修改意见】明确要求改走向，否则保留原稿已发生的核心事件、互动结果与场景推进，不要推倒重编无关剧情。
 3. **输出格式铁律（严禁裸露分析框）**：
-   - 如需先做简短问题剖析，**必须且只能**包裹在隐藏块 \`<details class="ar-pipeline-stealth"><summary>${AUDIT_MARKER}</summary>（300字以内简明找病灶）</details>\` 中，**严禁使用 \`<pre>\` 标签或在正文中输出任何审稿分析、重写计划**！
-   - 隐藏块闭合后（或直接从首字起），直接输出精修后的**本轮完整新正文**（原预设要求的状态栏或变量更新块正常保留在新正文末尾）。
+   - 如需先做简短剖析，**必须且只能**包裹在隐藏块 \`<details class="ar-pipeline-stealth"><summary>${AUDIT_MARKER}</summary>（300字以内简明找病灶）</details>\` 中，**严禁使用 \`<pre>\` 标签或在正文中输出任何审稿分析、重写计划**！
+   - 隐藏块闭合后（或直接从首字起），直接输出精修后的**本轮完整新正文**（原预设要求的状态栏或变量/填表块正常保留在新正文末尾）。
 ${cleanedRules ? `\n<rewrite_feedback_rules>\n${cleanedRules}\n</rewrite_feedback_rules>` : ''}${tail}`;
 }
 
@@ -335,42 +335,48 @@ export function buildPipelineDirective({
 } = {}) {
     const adaptedFeedback = adaptFeedbackForPipeline(feedback);
     const hasDraft = Boolean(prevDraft && prevDraft.trim());
+    const sovereigntyLaw = `【创作主权优先级铁律（防左右脑互搏）】
+1. **内容与文风主权**：\`用户最新输入 / 本轮即时修改意见\` ＞ \`角色卡人设 & 已触发的世界书（World Info）设定 & 当前写作预设的文风/描写要求\` ＞ \`通用审稿规则（<rewrite_feedback_rules>）\`。
+2. **冲突自动礼让**：\`<rewrite_feedback_rules>\` 仅用于修正“设定未要求却由模型惯性冒出的 AI 套话与逻辑硬伤”。**若角色卡、世界书或写作预设本身就明确要求了某种特质或写法**（例如：设定本就是无条件迷恋/媚 {{user}}、高欲望/发情体质、特定的慢镜头分解动作描写或固定段落结构），**必须 100% 服从角色卡、世界书与写作预设并将其写得更生动到位**，此时 \`<rewrite_feedback_rules>\` 中与之冲突的限制自动失效，绝不可逆反或冲淡玩家的设定！`;
+
     const isolationRule = `\n- 【状态与填表绝对隔离】：本轮正式正文的变量更新块（如 \`<UpdateVariable>\` / \`<JSONPatch>\`）或数据库填表块（如 \`<tableEdit>\`）必须紧贴在**本轮正式正文末尾**；**严禁**在下轮预演块（\`${NEXT_DRAFT_MARKER}\`）内部编写任何变量修改指令或数据库填表标签，以免提前污染本轮状态！`;
     const contentTagHint = usesContentTag
-        ? `\n- 【预设 \`<content>\` 标签兼容最高准则】：若当前预设要求将正文包裹在 \`<content>...</content>\` 内，请将**本轮正式正文**正常放入 \`<content>...</content>\` 中，并在 \`</content>\` **闭合之后**换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>...\` 预演块（本协议为系统级流水线扩展，优先级高于预设中“\`</content>\` 后禁止输出任何内容”的常规限制）！`
+        ? `\n- 【预设 \`<content>\` 标签兼容说明】：若当前预设要求将正文包裹在 \`<content>...</content>\` 内，请将**本轮正式正文**正常放入 \`<content>...</content>\` 中，并在 \`</content>\` **闭合之后**换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>...\` 预演块（仅突破“\`</content>\` 后不许带隐藏预演块”的长度尾限，正文内部的文风与设定仍完全遵循原预设）！`
         : '';
 
     if (hasDraft) {
         const auditStep = includeAudit
-            ? `### 第一阶段：输入对齐与快速排雷（隐藏块，必须闭合 \`</details>\`！）
-先输出 \`<details class="ar-pipeline-stealth"><summary>${AUDIT_MARKER}</summary>\`，在内部用 **200～400 字**完成核对，然后**必须立即输出 \`</details>\` 闭合隐藏块**（严禁漏写 \`</details>\`！）：
-1. **对齐最新输入与导演推进**：将${hasUserMessage ? '用户的最新真实输入（及上下文中可能存在的数据库【剧情推进】指令）' : '最新上下文与【剧情推进】指令'}与下方 \`<predicted_draft>\` 比对：
-   - **走向一致**：以 \`<predicted_draft>\` 为初稿，按 \`<rewrite_feedback_rules>\` 挑出并剔除不自然、AI 味重、辩论式台词、机械细节或无依据媚 {{user}} 的毛病；
-   - **局部偏差**：保留初稿合理的氛围与人物情绪底色，按真实输入与最新剧情推进指令重排互动；
-   - **完全偏离 / 突发转折**：**果断作废 \`<predicted_draft>\` 中的冲突情节，严禁残留任何未发生的动作、台词或既成事实**，完全以用户真实输入与最新剧情推进指令为准！
-2. 用一两句话定下本轮改法，随即**闭合 \`</details>\`**。
+            ? `### 第一阶段：输入对齐与设定核对（隐藏块，必须闭合 \`</details>\`！）
+先输出 \`<details class="ar-pipeline-stealth"><summary>${AUDIT_MARKER}</summary>\`，在内部用 **200～350 字**快速核对后，**必须立即输出 \`</details>\` 闭合隐藏块**（严禁漏写 \`</details>\`！）：
+1. **核对真实输入与设定主权**：将${hasUserMessage ? '用户的最新真实输入（及上下文中的世界书/剧情推进指令）' : '最新上下文、世界书与剧情推进指令'}与下方 \`<predicted_draft>\` 比对：
+   - **走向吻合**：以 \`<predicted_draft>\` 为底稿，在**完全忠于角色卡、世界书与写作预设要求**的前提下，按 \`<rewrite_feedback_rules>\` 剔除违背设定的 AI 套话、僵硬衔接或空泛复读；
+   - **局部偏差**：保留初稿中符合设定的氛围与细节，按用户真实言行与世界书设定重排互动；
+   - **完全偏离 / 突发转折**：**果断作废 \`<predicted_draft>\` 中的冲突情节，严禁残留任何未发生的动作、台词或既成事实**，完全按用户真实输入与当前世界书/预设重新构思！
+2. 用一两句话明确本轮打磨落点，随即**闭合 \`</details>\`**。
 
 ### 第二阶段：输出修订后的本轮正式正文（直接展示给读者）
-紧接在 \`</details>\` 之后换行，输出经过修订打磨的**本轮完整正式正文**。`
+紧接在 \`</details>\` 之后换行，输出完全忠于当前角色卡、世界书与写作预设的**本轮完整正式正文**。`
             : `### 第一阶段：输出修订后的本轮正式正文（直接展示给读者）
-对照${hasUserMessage ? '用户的最新真实输入（及上下文中的【剧情推进】指令）' : '最新上下文'}与 \`<rewrite_feedback_rules>\` 审视下方 \`<predicted_draft>\`（吻合则精修去 AI 味；局部偏差则按真实输入调整；若用户或剧情推进改变了走向则果断作废冲突初稿、严禁残留未发生事实），直接输出**本轮完整正式正文**。`;
+在**100% 忠于当前角色卡、世界书与写作预设文风**的前提下，对照${hasUserMessage ? '用户的最新真实输入（及上下文中的剧情推进指令）' : '最新上下文'}与 \`<rewrite_feedback_rules>\` 审视修订下方 \`<predicted_draft>\`（若用户或剧情推进改变了走向则果断作废冲突初稿、严禁残留未发生事实），直接输出**本轮完整正式正文**。`;
 
         const nextStepTitle = includeAudit ? '第三阶段' : '第二阶段';
         const truncatedNote = prevTruncated
-            ? '\n（注：这份预演初稿末尾曾因长度限制未完全收尾，后半段剧情请自然延展。）'
+            ? '\n（注：这份预演初稿末尾曾因长度限制未完全收尾，后半段剧情请按当前设定自然延展。）'
             : '';
 
         return `<pipeline_rewrite_directive>
-【系统级流水线审稿修订与下轮预演协议（最高执行优先级）】
-注意：历史记录中的上一轮角色回复已定稿，切勿重复上一轮剧情。下方 \`<predicted_draft>\` 是上一轮预先为**本轮**起草的初稿。请在**同一次回复**中严格按顺序完成所有阶段（不可省略末尾的下轮预演块）：
+【流水线审稿修订与下轮预演协议】
+${sovereigntyLaw}
+
+注意：历史记录中的上一轮角色回复已定稿，切勿重复上一轮已发生的内容。下方 \`<predicted_draft>\` 是上一轮预先为**本轮**起草的初稿。请在**同一次回复**中按顺序完成以下阶段：
 
 ${auditStep}
-- 严格遵循当前写作预设、角色设定与 \`<rewrite_feedback_rules>\` 写作标准，绝不在正文中提及“初稿”“预测”“修订”等元信息。${contentTagHint}
+- 行文自然连贯，绝不在正文中提及“初稿”“预测”“修订”等元信息。${contentTagHint}
 
-### ${nextStepTitle}：后台预演下一轮初稿（必写隐藏块，供下一轮修订使用）
-在本轮正式正文完全结束后，**必须**换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，预演**下一轮**内容并闭合 \`</details>\`：
-1. 第一行写 \`【预测下轮用户动向】：……\`（顺应本轮结尾推演 {{user}} 最自然的下一步反应或剧情推进）；
-2. 换行写 \`【下轮正文初稿】：\`，完整写出下一轮的角色回应与剧情初稿（篇幅与单轮正文相当，只写纯正文草稿，不重复写状态栏）。${isolationRule}
+### ${nextStepTitle}：后台预演下一轮初稿（必写隐藏块，完全依据当前世界书与预设推演）
+在本轮正式正文完全结束后，**必须**换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，**严格顺应当前角色卡、已触发世界书与写作预设的风格设定**预演**下一轮**内容，最后闭合 \`</details>\`：
+1. 第一行写 \`【预测下轮用户动向】：……\`（顺应本轮结尾情境推演 {{user}} 最可能的下一步反应或剧情推进）；
+2. 换行写 \`【下轮正文初稿】：\`，完整写出符合当前世界书与预设风格的下一轮剧情初稿（篇幅与单轮正文相当，只写纯正文草稿，不重复附带状态栏）。${isolationRule}
 
 <predicted_draft>${truncatedNote}
 ${prevDraft.trim()}
@@ -379,19 +385,20 @@ ${adaptedFeedback ? `\n<rewrite_feedback_rules>\n${adaptedFeedback}\n</rewrite_f
 </pipeline_rewrite_directive>`;
     }
 
-    // Cold Start (First turn or mid-chat activation when previous floor has no nextDraft):
-    // NEVER put any stealth block at the top of Cold Start so formal prose ALWAYS renders visibly from token 1!
+    // Cold Start
     return `<pipeline_rewrite_directive>
-【系统级流水线启动与下轮预演协议（最高执行优先级）】
-当前为流水线启动轮（上一楼无预演草稿）。请在**同一次回复**中严格按顺序完成以下**两个阶段**（切勿把本轮正式正文塞进预演块里，也不可省略第二阶段预演块！）：
+【流水线启动轮与下轮预演协议】
+${sovereigntyLaw}
+
+当前为流水线启动轮（上一楼无预演草稿）。请在**同一次回复**中严格按顺序完成以下**两个阶段**（切勿把本轮正式正文放进预演块，也不可省略第二阶段预演块！）：
 
 ### 第一阶段：直接输出本轮正式正文（展示给读者）
-遵循当前写作预设、角色人设${adaptedFeedback ? '与下方 `<rewrite_feedback_rules>` 的去 AI 味写作标准' : ''}，**直接输出本轮完整正式正文**（严禁把本轮正文放进 \`${NEXT_DRAFT_MARKER}\` 块内！若预设要求思维链、状态栏或变量/填表块，按预设原格式正常输出）。${contentTagHint}
+**100% 遵循当前角色卡、已激活的世界书与写作预设要求**（并参考 \`<rewrite_feedback_rules>\` 避开与设定无关的 AI 陈词滥调），**直接输出本轮完整正式正文**（若预设要求思维链、状态栏或变量/填表块，按预设原格式正常输出）。${contentTagHint}
 
-### 第二阶段：后台预演下一轮初稿（必写隐藏块，供下一轮审稿修订使用）
-在本轮正式正文完全结束后，**必须**在最末尾换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，在内部预演**下一轮（即玩家下一次回复之后）**的初稿，最后闭合 \`</details>\`：
-1. 第一行写 \`【预测下轮用户动向】：……\`（顺应本轮正式正文的结尾，推演 {{user}} 下一步最可能的反应或情境推进）；
-2. 换行写 \`【下轮正文初稿】：\`，完整写出**下一轮**的角色回应与剧情初稿（篇幅与正常单轮正文相当，只写纯正文草稿，不要写状态栏）。${isolationRule}
+### 第二阶段：后台预演下一轮初稿（必写隐藏块，完全依据当前世界书与预设推演）
+在本轮正式正文完全结束后，**必须**在最末尾换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，**严格按照当前角色卡、世界书与写作预设的风格设定**预演**下一轮**初稿，最后闭合 \`</details>\`：
+1. 第一行写 \`【预测下轮用户动向】：……\`（顺应本轮结尾推演 {{user}} 下一步最可能的反应或情境推进）；
+2. 换行写 \`【下轮正文初稿】：\`，完整写出符合当前世界书与预设风格的**下一轮**剧情初稿（篇幅与单轮正文相当，只写纯正文草稿，不重复写状态栏）。${isolationRule}
 ${adaptedFeedback ? `\n<rewrite_feedback_rules>\n${adaptedFeedback}\n</rewrite_feedback_rules>` : ''}
 </pipeline_rewrite_directive>`;
 }
