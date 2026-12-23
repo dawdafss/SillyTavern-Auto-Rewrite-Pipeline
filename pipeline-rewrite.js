@@ -255,20 +255,51 @@ export function hasUnstrippedPipelineTags(text) {
  * - 'draft': formal prose completed, currently streaming __AR_NEXT_DRAFT__ in background
  * - 'prose': streaming formal visible prose
  */
+/**
+ * Ultra-lightweight O(1) streaming phase check (zero heavy regex allocations during token stream!).
+ * Includes a 700-char safety valve so if a model forgets </details> on __AR_AUDIT__, it flips to 'prose'.
+ */
 export function detectStreamingPhase(rawText) {
     const text = String(rawText ?? '');
-    if (!text.trim()) return 'waiting';
+    if (!text) return 'waiting';
 
-    if (text.includes(NEXT_DRAFT_MARKER) || /<(?:next_draft|ar_next_draft)\b/i.test(text)) {
+    if (text.includes(NEXT_DRAFT_MARKER) || text.includes('<next_draft') || text.includes('<ar_next_draft')) {
         return 'draft';
     }
 
-    if (text.includes(AUDIT_MARKER) || /<(?:ar_audit|pipeline_audit)\b/i.test(text)) {
-        const probe = extractPipelineBlocks(text, { isStopped: true });
-        if (!probe.cleanText) return 'audit';
+    const auditIdx = text.indexOf(AUDIT_MARKER);
+    if (auditIdx !== -1 && auditIdx < 160) {
+        const closeIdx = text.indexOf('</details>', auditIdx);
+        if (closeIdx === -1) {
+            return text.length < 750 ? 'audit' : 'prose_unclosed_audit';
+        }
+        // Check if any non-whitespace character has arrived after </details>
+        for (let i = closeIdx + 10; i < text.length; i++) {
+            const code = text.charCodeAt(i);
+            if (code > 32) return 'prose';
+        }
+        return 'audit';
     }
 
-    return 'prose';
+    return text.trim() ? 'prose' : 'waiting';
+}
+
+/**
+ * Describe target word-count requirement for the predicted next-turn draft.
+ */
+export function buildDraftLengthSpec(draftWordCount = '1500') {
+    const mode = String(draftWordCount || '1500');
+    if (mode === '800') {
+        return '字数不少于 **800～1200 字**，必须展开完整的对话、动作神态与心理描写，严禁缩写成简短摘要或剧情大纲';
+    }
+    if (mode === '2500') {
+        return '字数不少于 **2500～3500 字**（超长细写体量），必须像正式精修成稿一样充分铺开环境氛围、细腻动作互动、多轮完整对话与深层心理刻画，**绝对禁止写成几百字的简略大纲、概括梗概或提纲**';
+    }
+    if (mode === 'match') {
+        return '篇幅体量必须与本轮正式正文严格等长（1:1 同等字数规模），必须以完整成稿的细腻度写出具体对话、动作与心理，**严禁偷懒压缩成简略梗概或大纲**';
+    }
+    // Default '1500'
+    return '字数硬性要求不少于 **1500～2200 字**（充实长文成稿体量），必须按正式正文的细腻标准完整展开场景互动、神态动作、多轮自然台词与具体心理活动，**严禁偷懒缩写成几百字的剧情梗概、摘要或大纲**';
 }
 
 /**
@@ -294,9 +325,9 @@ export function adaptFeedbackForPipeline(rawFeedback) {
  * core plot events (instead of inventing an unrelated story) AND puts any analysis inside
  * a hidden stealth block instead of dumping 1500 words of visible <pre> code box into chat!
  */
-export function wrapManualRewriteFeedback(rawFeedback, { primeNextDraft = false, hasMvu = false } = {}) {
+export function wrapManualRewriteFeedback(rawFeedback, { primeNextDraft = false, hasMvu = false, draftWordCount = '1500' } = {}) {
     const cleanedRules = adaptFeedbackForPipeline(rawFeedback);
-    const tail = primeNextDraft ? buildManualPipelineTail({ hasMvu }) : '';
+    const tail = primeNextDraft ? buildManualPipelineTail({ hasMvu, draftWordCount }) : '';
     return `【单楼同剧情精修指令】
 请对紧邻的上一条助手回复（即当前楼层原稿）进行**精修重写**：
 1. **玩家设定主权最高（严禁逆反世界书与预设）**：上下文中的**角色卡人设、已激活的世界书（World Info）条目、以及当前写作预设的文风/尺度/排版要求**拥有最高创作主权！下方的 \`<rewrite_feedback_rules>\` 仅用于剔除“设定未要求、纯属模型偷懒产生的 AI 机械套话”。凡是角色卡、世界书或预设明确设定或鼓励的内容（例如：特定的痴迷/倒贴/高欲望发情设定、慢镜头动作分解文风、特定状态栏等），必须 100% 忠实保留并写得更有张力，绝不可用通用审稿规则去压制玩家自己的设定！（仅【本轮即时修改意见】可临时覆盖）
@@ -332,8 +363,10 @@ export function buildPipelineDirective({
     hasUserMessage = true,
     hasMvu = false,
     usesContentTag = false,
+    draftWordCount = '1500',
 } = {}) {
     const adaptedFeedback = adaptFeedbackForPipeline(feedback);
+    const lengthSpec = buildDraftLengthSpec(draftWordCount);
     const hasDraft = Boolean(prevDraft && prevDraft.trim());
     const sovereigntyLaw = `【创作主权优先级铁律（防左右脑互搏）】
 1. **内容与文风主权**：\`用户最新输入 / 本轮即时修改意见\` ＞ \`角色卡人设 & 已触发的世界书（World Info）设定 & 当前写作预设的文风/描写要求\` ＞ \`通用审稿规则（<rewrite_feedback_rules>）\`。
@@ -376,7 +409,7 @@ ${auditStep}
 ### ${nextStepTitle}：后台预演下一轮初稿（必写隐藏块，完全依据当前世界书与预设推演）
 在本轮正式正文完全结束后，**必须**换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，**严格顺应当前角色卡、已触发世界书与写作预设的风格设定**预演**下一轮**内容，最后闭合 \`</details>\`：
 1. 第一行写 \`【预测下轮用户动向】：……\`（顺应本轮结尾情境推演 {{user}} 最可能的下一步反应或剧情推进）；
-2. 换行写 \`【下轮正文初稿】：\`，完整写出符合当前世界书与预设风格的下一轮剧情初稿（篇幅与单轮正文相当，只写纯正文草稿，不重复附带状态栏）。${isolationRule}
+2. 换行写 \`【下轮正文初稿】：\`，完整写出符合当前世界书与预设风格的下一轮剧情初稿（${lengthSpec}；只写纯正文草稿，不重复附带状态栏）。${isolationRule}
 
 <predicted_draft>${truncatedNote}
 ${prevDraft.trim()}
@@ -398,7 +431,7 @@ ${sovereigntyLaw}
 ### 第二阶段：后台预演下一轮初稿（必写隐藏块，完全依据当前世界书与预设推演）
 在本轮正式正文完全结束后，**必须**在最末尾换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，**严格按照当前角色卡、世界书与写作预设的风格设定**预演**下一轮**初稿，最后闭合 \`</details>\`：
 1. 第一行写 \`【预测下轮用户动向】：……\`（顺应本轮结尾推演 {{user}} 下一步最可能的反应或情境推进）；
-2. 换行写 \`【下轮正文初稿】：\`，完整写出符合当前世界书与预设风格的**下一轮**剧情初稿（篇幅与单轮正文相当，只写纯正文草稿，不重复写状态栏）。${isolationRule}
+2. 换行写 \`【下轮正文初稿】：\`，完整写出符合当前世界书与预设风格的**下一轮**剧情初稿（${lengthSpec}；只写纯正文草稿，不重复写状态栏）。${isolationRule}
 ${adaptedFeedback ? `\n<rewrite_feedback_rules>\n${adaptedFeedback}\n</rewrite_feedback_rules>` : ''}
 </pipeline_rewrite_directive>`;
 }
@@ -406,8 +439,9 @@ ${adaptedFeedback ? `\n<rewrite_feedback_rules>\n${adaptedFeedback}\n</rewrite_f
 /**
  * Extra tail appended when manually clicking "单楼重修 / 重写正文" while Pipeline Mode is active.
  */
-export function buildManualPipelineTail({ hasMvu = false } = {}) {
-    return `\n4. **无缝衔接下轮预演**：在本轮精修新正文完全结束后，请在最末尾换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，按新正文结尾走向预演下一轮初稿（含一行 \`【预测下轮用户动向】：……\` 与完整的 \`【下轮正文初稿】：……\`${hasMvu ? '，严禁在预演块内写任何变量更新或填表标签' : ''}），最后闭合 \`</details>\`。`;
+export function buildManualPipelineTail({ hasMvu = false, draftWordCount = '1500' } = {}) {
+    const lengthSpec = buildDraftLengthSpec(draftWordCount);
+    return `\n4. **无缝衔接下轮预演**：在本轮精修新正文完全结束后，请在最末尾换行输出 \`<details class="ar-pipeline-stealth"><summary>${NEXT_DRAFT_MARKER}</summary>\`，按新正文结尾走向预演下一轮初稿（含一行 \`【预测下轮用户动向】：……\` 与完整的 \`【下轮正文初稿】：……\`，要求${lengthSpec}${hasMvu ? '，严禁在预演块内写任何变量更新或填表标签' : ''}），最后闭合 \`</details>\`。`;
 }
 
 /**
@@ -626,8 +660,11 @@ export function clearPipelinePrompt(ctx = getContext()) {
 /**
  * Optionally boost per-request max_tokens so "formal prose + next_draft" does not truncate.
  */
-export function applyPipelineMaxTokens(requestData, minMaxTokens) {
-    const floor = Number(minMaxTokens) || 0;
+export function applyPipelineMaxTokens(requestData, minMaxTokens, draftWordCount = '1500') {
+    let floor = Number(minMaxTokens) || 0;
+    if (floor > 0 && String(draftWordCount) === '2500' && floor < 8192) {
+        floor = 8192;
+    }
     if (!requestData || typeof requestData !== 'object' || floor <= 0) return;
     if (typeof requestData.max_tokens === 'number' && requestData.max_tokens > 0 && requestData.max_tokens < floor) {
         requestData.max_tokens = floor;
@@ -639,6 +676,15 @@ export function applyPipelineMaxTokens(requestData, minMaxTokens) {
     }
 }
 
+export function keepUnclosedAuditOpen(mesIndex) {
+    if (!Number.isInteger(mesIndex) || mesIndex < 0 || typeof document === 'undefined') return;
+    const host = document.querySelector(`#chat > .mes[mesid="${mesIndex}"]`);
+    if (!host) return;
+    for (const det of host.querySelectorAll('.mes_text details.ar-pipeline-stealth:not([open]), .mes_text details.custom-ar-pipeline-stealth:not([open])')) {
+        det.open = true;
+    }
+}
+
 export function applyLivePipelineDom(mesIndex, phase) {
     if (!Number.isInteger(mesIndex) || mesIndex < 0 || typeof document === 'undefined') return;
     for (const node of document.querySelectorAll('#chat > .mes[data-ar-phase]')) {
@@ -646,8 +692,12 @@ export function applyLivePipelineDom(mesIndex, phase) {
     }
     const host = document.querySelector(`#chat > .mes[mesid="${mesIndex}"]`);
     if (!host) return;
-    if (phase && phase !== 'done') host.setAttribute('data-ar-phase', phase);
-    else host.removeAttribute('data-ar-phase');
+    if (phase && phase !== 'done') {
+        host.setAttribute('data-ar-phase', phase);
+        if (phase === 'prose_unclosed_audit') keepUnclosedAuditOpen(mesIndex);
+    } else {
+        host.removeAttribute('data-ar-phase');
+    }
 }
 
 export function clearLivePipelineDom() {
@@ -672,6 +722,36 @@ export function rerenderCleanedMessage(ctx, mesIndex, message) {
  * Supports recovering <next_draft> from job.lastStreamedRawText even if a preset's permanent
  * <content> extraction regex already stripped everything after </content> from message.mes!
  */
+/**
+ * Prune obsolete pipeline draft/audit caches from older historical floors (keeping only the
+ * most recent `keepAiFloors` AI messages) so 100+ floor chats stay feather-light in RAM & disk!
+ */
+export function pruneOldPipelineMetadata(ctx, keepAiFloors = 4) {
+    const chat = ctx?.chat;
+    if (!Array.isArray(chat) || chat.length <= keepAiFloors * 2) return 0;
+    let seenRecentAi = 0;
+    let prunedCount = 0;
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const msg = chat[i];
+        if (!msg || msg.is_user || msg.is_system) continue;
+        seenRecentAi += 1;
+        if (seenRecentAi <= keepAiFloors) continue;
+        if (msg.extra && Object.hasOwn(msg.extra, PIPELINE_KEY)) {
+            delete msg.extra[PIPELINE_KEY];
+            prunedCount += 1;
+        }
+        if (Array.isArray(msg.swipe_info)) {
+            for (const entry of msg.swipe_info) {
+                if (entry?.extra && Object.hasOwn(entry.extra, PIPELINE_KEY)) {
+                    delete entry.extra[PIPELINE_KEY];
+                    prunedCount += 1;
+                }
+            }
+        }
+    }
+    return prunedCount;
+}
+
 export function settlePipelineMessage(ctx, mesIndex, job, { stopped = false, rerender = true } = {}) {
     const message = ctx?.chat?.[mesIndex];
     if (!message || message.is_user || message.is_system) return null;
@@ -737,5 +817,6 @@ export function settlePipelineMessage(ctx, mesIndex, job, { stopped = false, rer
         rerenderCleanedMessage(ctx, mesIndex, message);
     }
 
+    pruneOldPipelineMetadata(ctx, 4);
     return { parsed: parsedFromMes, record, mesIndex, swipeId };
 }

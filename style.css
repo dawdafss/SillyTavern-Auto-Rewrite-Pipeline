@@ -2302,3 +2302,348 @@ a.auto-rewrite-update-link.is-zip:hover {
         justify-content: flex-end;
     }
 }
+
+/* ==========================================================================
+   v4.4.0 — Anti-Bleed High-Opacity Surfaces, Unclosed-Audit Valve & Floating Window
+   ========================================================================== */
+
+/* 1. High-opacity anti-bleed surfaces so custom transparent themes & rich HTML status cards never bleed through */
+.auto-rewrite-dialog {
+    background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #222035) 28%, rgba(21, 19, 35, .97)) !important;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .07) !important;
+}
+.auto-rewrite-menu {
+    background: rgba(20, 19, 34, .98) !important;
+    border-color: rgba(182, 164, 248, .38) !important;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, .68), inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+}
+#chat > .mes > .auto-rewrite-actions > .auto-rewrite-row {
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(182, 164, 248, .18);
+    background: rgba(18, 17, 30, .82);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+}
+.auto-rewrite-quick-box {
+    background: rgba(20, 19, 34, .97) !important;
+    border-color: rgba(182, 164, 248, .44) !important;
+    box-shadow: 0 16px 42px rgba(0, 0, 0, .64), inset 0 1px 0 rgba(255, 255, 255, .09) !important;
+    backdrop-filter: blur(22px) !important;
+    -webkit-backdrop-filter: blur(22px) !important;
+}
+.auto-rewrite-quick-input {
+    background: rgba(11, 10, 20, .94) !important;
+    border-color: rgba(182, 164, 248, .26) !important;
+    color: var(--SmartThemeBodyColor, #f1effa) !important;
+}
+.auto-rewrite-quick-input:focus {
+    border-color: rgba(182, 164, 248, .72) !important;
+    box-shadow: 0 0 0 2px rgba(182, 164, 248, .16) !important;
+}
+
+/* 2. Live streaming anti-swallow safety valve when a model forgets </details> on __AR_AUDIT__ */
+#chat > .mes[data-ar-phase="prose_unclosed_audit"] .mes_text :is(details.ar-pipeline-stealth, details.custom-ar-pipeline-stealth) {
+    display: block !important;
+}
+#chat > .mes[data-ar-phase="prose_unclosed_audit"] .mes_text :is(details.ar-pipeline-stealth, details.custom-ar-pipeline-stealth) > summary {
+    display: none !important;
+}
+
+/* 3. Busy state dot indicator */
+.auto-rewrite-pipe-dot[data-state="busy"] {
+    background: #b6a4f8;
+    box-shadow: 0 0 0 2px rgba(182, 164, 248, .28);
+    animation: ar-pulse-soft 1.2s ease-in-out infinite;
+}
+
+/* 4. Switchable Draggable Floating Window (悬浮窗) */
+.auto-rewrite-float {
+    position: fixed;
+    right: 14px;
+    bottom: 98px;
+    z-index: 2150;
+    box-sizing: border-box;
+    color: var(--SmartThemeBodyColor, #f0eef8);
+    font: inherit;
+    line-height: 1.35;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.auto-rewrite-float [hidden] {
+    display: none !important;
+}
+.auto-rewrite-float.is-dragging {
+    opacity: .92;
+}
+.auto-rewrite-float.is-dragging * {
+    cursor: grabbing !important;
+}
+
+/* Collapsed mini floating capsule pill */
+button.auto-rewrite-float-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 38px;
+    min-height: 38px;
+    padding: 0 13px 0 11px;
+    margin: 0;
+    box-sizing: border-box;
+    border: 1px solid rgba(182, 164, 248, .44);
+    border-radius: 999px;
+    background: linear-gradient(145deg, rgba(34, 30, 56, .97), rgba(18, 17, 30, .97));
+    color: var(--SmartThemeBodyColor, #f0eef8);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .54), inset 0 1px 0 rgba(255, 255, 255, .1);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    font: inherit;
+    font-size: .8em;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: grab;
+    touch-action: none;
+    position: relative;
+    transition: border-color .16s ease, box-shadow .16s ease, transform .12s ease;
+}
+button.auto-rewrite-float-pill:hover {
+    border-color: rgba(182, 164, 248, .75);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .62), 0 0 0 2px rgba(182, 164, 248, .16);
+}
+.auto-rewrite-float-wand {
+    color: #c5b5ff;
+    font-size: .96em;
+    flex: none;
+}
+.auto-rewrite-float-pill-text {
+    max-width: 118px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Expanded floating control card */
+.auto-rewrite-float-panel {
+    width: min(322px, calc(100vw - 16px));
+    padding: 11px 12px;
+    box-sizing: border-box;
+    border: 1px solid rgba(182, 164, 248, .42);
+    border-radius: 16px;
+    background: linear-gradient(160deg, rgba(28, 25, 46, .98), rgba(17, 16, 29, .98));
+    box-shadow: 0 22px 54px rgba(0, 0, 0, .68), inset 0 1px 0 rgba(255, 255, 255, .09);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    animation: auto-rewrite-pop-in .15s cubic-bezier(.16, 1, .3, 1);
+}
+
+.auto-rewrite-float-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(182, 164, 248, .16);
+    cursor: grab;
+    touch-action: none;
+}
+.auto-rewrite-float-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.auto-rewrite-float-grip {
+    color: #b6a4f8;
+    opacity: .62;
+    font-size: .84em;
+    flex: none;
+}
+.auto-rewrite-float-title > b {
+    font-size: .84em;
+    font-weight: 600;
+    white-space: nowrap;
+    color: #ebe6ff;
+}
+.auto-rewrite-float-title .auto-rewrite-meta {
+    padding-inline: 4px 0;
+    font-size: .72em;
+    min-width: 0;
+}
+.auto-rewrite-float-title .auto-rewrite-meta [data-caption] {
+    max-width: 112px;
+}
+
+.auto-rewrite-float-head-btns {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex: none;
+}
+.auto-rewrite-float-head-btns button.auto-rewrite-icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .04);
+    color: inherit;
+    font-size: .8em;
+    opacity: .82;
+    cursor: pointer;
+    transition: background .14s ease, border-color .14s ease, opacity .14s ease;
+}
+.auto-rewrite-float-head-btns button.auto-rewrite-icon-button:hover {
+    opacity: 1;
+    border-color: rgba(182, 164, 248, .38);
+    background: rgba(182, 164, 248, .16);
+}
+
+/* 2-column action buttons inside floating card */
+.auto-rewrite-float-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+}
+.auto-rewrite-float-grid:has(> [data-jump][hidden]) > [data-quick-toggle] {
+    grid-column: 1 / -1;
+}
+.auto-rewrite-float-grid > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 10px;
+    margin: 0;
+    box-sizing: border-box;
+    border: 1px solid rgba(182, 164, 248, .22);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .045);
+    color: inherit;
+    font: inherit;
+    font-size: .79em;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, opacity .15s ease;
+}
+.auto-rewrite-float-grid > button:hover:not(:disabled) {
+    border-color: rgba(182, 164, 248, .55);
+    background: rgba(182, 164, 248, .15);
+}
+.auto-rewrite-float-grid > button.auto-rewrite-primary {
+    border-color: rgba(182, 164, 248, .48);
+    background: rgba(160, 136, 235, .22);
+    color: #efeaff;
+    font-weight: 600;
+}
+.auto-rewrite-float-grid > button.auto-rewrite-primary i {
+    color: #c9baff;
+}
+.auto-rewrite-float-grid > button:disabled {
+    opacity: .42;
+    cursor: default;
+}
+
+/* Integrated quick-feedback drawer inside floating card */
+.auto-rewrite-quick-box.is-in-float {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
+    padding: 9px;
+    border-radius: 11px;
+    background: rgba(11, 10, 20, .92) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04) !important;
+    animation: auto-rewrite-fade-in 120ms ease-out;
+}
+.auto-rewrite-quick-box.is-in-float .auto-rewrite-quick-input {
+    width: 100%;
+    min-height: 48px;
+    font-size: .82em;
+    user-select: text;
+    -webkit-user-select: text;
+    touch-action: pan-y;
+}
+.auto-rewrite-float-quick-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+.auto-rewrite-float-quick-actions > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 4px 10px;
+    margin: 0;
+    border-radius: 8px;
+    color: inherit;
+    font: inherit;
+    font-size: .77em;
+    cursor: pointer;
+}
+.auto-rewrite-float-quick-actions > button:disabled {
+    opacity: .42;
+    cursor: default;
+}
+
+.auto-rewrite-float-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 7px;
+    border-top: 1px solid rgba(182, 164, 248, .14);
+}
+.auto-rewrite-float-footer > small {
+    font-size: .72em;
+    opacity: .68;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+    button.auto-rewrite-float-pill {
+        height: 40px;
+        min-height: 40px;
+        padding: 0 14px 0 12px;
+        font-size: .83em;
+    }
+    .auto-rewrite-float-panel {
+        width: min(334px, calc(100vw - 16px));
+        padding: 12px;
+    }
+    .auto-rewrite-float-head-btns button.auto-rewrite-icon-button {
+        width: 32px;
+        height: 32px;
+        min-height: 32px;
+    }
+    .auto-rewrite-float-grid > button {
+        min-height: 38px;
+        font-size: .83em;
+    }
+    .auto-rewrite-quick-box.is-in-float .auto-rewrite-quick-input {
+        font-size: 14px;
+    }
+}
+

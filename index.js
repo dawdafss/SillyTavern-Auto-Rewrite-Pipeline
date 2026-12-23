@@ -18,7 +18,7 @@ import {
     injectIntoChatCompletionMessages, getPipelineRecord, setPipelineRecord,
     syncPipelineSwipe, updateMessageNextDraft, resolvePipelineTurnContext,
     armPipelinePrompt, clearPipelinePrompt, applyPipelineMaxTokens,
-    applyLivePipelineDom, clearLivePipelineDom, settlePipelineMessage,
+    applyLivePipelineDom, keepUnclosedAuditOpen, clearLivePipelineDom, settlePipelineMessage, pruneOldPipelineMetadata,
 } from './pipeline-rewrite.js';
 
 const KEY = 'rewrite_writer_pipeline';
@@ -578,6 +578,12 @@ function settings() {
     if (!['pipeline', 'serial'].includes(all[KEY].mode)) { all[KEY].mode = 'pipeline'; changed = true; }
     if (typeof all[KEY].pipelineAudit !== 'boolean') { all[KEY].pipelineAudit = true; changed = true; }
     if (!Number.isInteger(all[KEY].minMaxTokens) || all[KEY].minMaxTokens < 0) { all[KEY].minMaxTokens = 6144; changed = true; }
+    if (!['match', '800', '1500', '2500'].includes(all[KEY].draftWordCount)) { all[KEY].draftWordCount = '1500'; changed = true; }
+    if (!['inline', 'floating'].includes(all[KEY].toolbarMode)) { all[KEY].toolbarMode = 'inline'; changed = true; }
+    if (typeof all[KEY].floatExpanded !== 'boolean') { all[KEY].floatExpanded = false; changed = true; }
+    if (all[KEY].floatPos != null && (typeof all[KEY].floatPos !== 'object' || !Number.isFinite(all[KEY].floatPos.x) || !Number.isFinite(all[KEY].floatPos.y))) {
+        all[KEY].floatPos = null; changed = true;
+    }
     if (typeof all[KEY].feedback !== 'string' || PREVIOUS_DEFAULT_FEEDBACKS.includes(all[KEY].feedback)) {
         all[KEY].feedback = DEFAULT_FEEDBACK;
         changed = true;
@@ -726,6 +732,9 @@ function view() {
     return {
         mode: s.mode,
         auto: s.auto,
+        toolbarMode: s.toolbarMode || 'inline',
+        floatExpanded: Boolean(s.floatExpanded),
+        floatPos: s.floatPos || null,
         reply,
         pipelineRecord,
         pipelineBusy: activePipeline,
@@ -1001,6 +1010,7 @@ async function rewrite(attempt, automatic = true, notice = null) {
         const wrappedFeedback = wrapManualRewriteFeedback(feedback, {
             primeNextDraft,
             hasMvu: Boolean(job.mvu?.active),
+            draftWordCount: s.draftWordCount,
         });
         const instruction = wrappedFeedback + (job.mvu?.active ? mvuFeedback : '');
         if (canRewriteInplace()) {
@@ -1107,6 +1117,7 @@ function buildCurrentDirectiveOptions(ctx, type, key) {
             includeAudit: s.pipelineAudit,
             hasUserMessage: Boolean(turnCtx.userMessage),
             hasMvu,
+            draftWordCount: s.draftWordCount,
         },
     };
 }
@@ -1147,6 +1158,8 @@ function startPipelineGeneration(ctx, type) {
     return true;
 }
 
+let lastStreamCheckAt = 0;
+
 function updateLivePipelineProgress(streamText) {
     if (typeof streamText === 'string' && streamText) {
         if (pipelineJob && !pipelineJob.settled && quietDepth === 0 && !mvuBusy()) {
@@ -1157,6 +1170,10 @@ function updateLivePipelineProgress(streamText) {
         }
     }
     if (!pipelineJob || pipelineJob.settled || quietDepth > 0 || mvuBusy()) return;
+    const now = Date.now();
+    if (typeof streamText === 'string' && now - lastStreamCheckAt < 180) return;
+    lastStreamCheckAt = now;
+
     const ctx = getContext();
     if (chatKey(ctx) !== pipelineJob.key) return;
     const stream = ctx.streamingProcessor;
@@ -1167,18 +1184,21 @@ function updateLivePipelineProgress(streamText) {
         ? streamText
         : (pipelineJob.lastStreamedRawText || ctx.chat[mesIndex]?.mes || '');
     const nextPhase = detectStreamingPhase(raw);
-    if (nextPhase !== pipelineJob.phase) {
+    if (nextPhase === 'prose_unclosed_audit') keepUnclosedAuditOpen(mesIndex);
+    if (nextPhase !== pipelineJob.phase || pipelineJob.domIndex !== mesIndex) {
         pipelineJob.phase = nextPhase;
+        pipelineJob.domIndex = mesIndex;
+        applyLivePipelineDom(mesIndex, nextPhase);
         if (nextPhase === 'audit') {
             setStatus('🔍 正在核对输入偏差与审稿排雷…');
-        } else if (nextPhase === 'prose') {
+        } else if (nextPhase === 'prose' || nextPhase === 'prose_unclosed_audit') {
             setStatus(pipelineJob.coldStart ? '✍️ 正在输出本轮正式正文…' : '✍️ 正在输出修订后的本轮正文…');
         } else if (nextPhase === 'draft') {
             setStatus('✨ 本轮正文已就绪 · 正在后台预演下一轮初稿…');
+        } else {
+            ui?.refresh();
         }
     }
-    applyLivePipelineDom(mesIndex, nextPhase);
-    ui?.refresh();
 }
 
 function finishActivePipeline({ messageIndex = null, stopped = false } = {}) {
@@ -1227,7 +1247,7 @@ async function recoverInterrupted() {
     if (!installed || running || pipelineJob || !isIdle()) return;
     try {
         const ctx = getContext();
-        let cleanedTail = false;
+        let cleanedTail = pruneOldPipelineMetadata(ctx, 4) > 0;
         for (let i = Math.max(0, ctx.chat.length - 3); i < ctx.chat.length; i++) {
             const msg = ctx.chat[i];
             if (msg && !msg.is_user && !msg.is_system && hasUnstrippedPipelineTags(msg.mes)) {
@@ -1357,7 +1377,7 @@ export function enable() {
                     injectIntoChatCompletionMessages(data.messages, pipelineJob.directiveOpts);
                     pipelineJob.promptInjected = true;
                 }
-                applyPipelineMaxTokens(data, settings().minMaxTokens);
+                applyPipelineMaxTokens(data, settings().minMaxTokens, settings().draftWordCount);
             }
         });
     }
@@ -1554,7 +1574,14 @@ export function enable() {
             running.cancelled = true; running.timing.finishedAt ??= Date.now(); showStaging();
         }
     });
-    $(document).on('input.autoRewriteComposer change.autoRewriteComposer', '#send_textarea, #file_form_input', () => ui?.refresh());
+    let lastComposerState = composerBusy();
+    $(document).on('input.autoRewriteComposer change.autoRewriteComposer', '#send_textarea, #file_form_input', () => {
+        const nextState = composerBusy();
+        if (nextState !== lastComposerState) {
+            lastComposerState = nextState;
+            ui?.refresh();
+        }
+    });
     document.addEventListener('visibilitychange', resumeBackgroundWork);
     window.addEventListener('pageshow', resumeBackgroundWork);
     void recoverInterrupted();
