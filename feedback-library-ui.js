@@ -1,5 +1,5 @@
 import { bindingContext, bindingCatalog, composedFeedback, sortedEntries, matchEntry,
-    presetKey, entryId, normalizeEntry, moveEntry, reorderEntry } from './feedback-library.js?v=4.4.1';
+    presetKey, entryId, normalizeEntry, moveEntry, reorderEntry } from './feedback-library.js?v=4.5.0';
 
 const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -276,7 +276,7 @@ function charIndexAtTextareaScrollTop(textarea) {
     return lo;
 }
 
-export function createFeedbackLibraryUI({ getSettings, createMenu, onChange, onOpen }) {
+export function createFeedbackLibraryUI({ getSettings, createMenu, onChange, onOpen, onToggleTheme }) {
     const summaries = new Set();
     const menu = createMenu();
     let dialog, selected, query = '', filter = 'all', lastDeleted;
@@ -928,14 +928,14 @@ export function createFeedbackLibraryUI({ getSettings, createMenu, onChange, onO
             editingBlockIndex = -1; renderedDocKey = '';
             sync(); dialog.focus(); return;
         }
-        onOpen?.();
+        onOpen?.(null);
         selected = entries().some(entry => entry.id === selected) ? selected : sortedEntries(getSettings())[0]?.id;
         mobileView = id && selected ? 'editor' : 'list';
         listSignature = null; bindingsSignature = null; editingBlockIndex = -1; renderedDocKey = '';
         const shell = el('dialog', 'auto-rewrite-dialog auto-rewrite-library-dialog');
         shell.dataset.mobileView = mobileView;
         shell.setAttribute('aria-label', '修改意见仓库');
-        shell.innerHTML = `<header class="auto-rewrite-library-heading"><div class="auto-rewrite-library-heading-main"><button type="button" class="auto-rewrite-library-back" data-mobile-back aria-label="返回条目列表"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i><span>列表</span></button><h3 class="auto-rewrite-library-title-list">修改意见仓库</h3><h3 class="auto-rewrite-library-title-editor">编辑条目</h3></div><div class="auto-rewrite-library-heading-actions"><button type="button" data-import title="追加导入条目" aria-label="导入仓库"><i class="fa-solid fa-file-import" aria-hidden="true"></i></button><button type="button" data-export title="导出全部条目" aria-label="导出仓库"><i class="fa-solid fa-file-export" aria-hidden="true"></i></button><button type="button" class="is-primary" data-add><i class="fa-solid fa-plus" aria-hidden="true"></i>新建</button><button type="button" data-close aria-label="关闭仓库"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div></header>
+        shell.innerHTML = `<header class="auto-rewrite-library-heading"><div class="auto-rewrite-library-heading-main"><button type="button" class="auto-rewrite-library-back" data-mobile-back aria-label="返回条目列表"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i><span>列表</span></button><h3 class="auto-rewrite-library-title-list">修改意见仓库</h3><h3 class="auto-rewrite-library-title-editor">编辑条目</h3></div><div class="auto-rewrite-library-heading-actions"><button type="button" data-theme-toggle title="切换日间明亮 / 夜间深色主题" aria-label="切换日夜主题"><i class="fa-solid fa-sun" aria-hidden="true"></i></button><button type="button" data-import title="追加导入条目" aria-label="导入仓库"><i class="fa-solid fa-file-import" aria-hidden="true"></i></button><button type="button" data-export title="导出全部条目" aria-label="导出仓库"><i class="fa-solid fa-file-export" aria-hidden="true"></i></button><button type="button" class="is-primary" data-add><i class="fa-solid fa-plus" aria-hidden="true"></i>新建</button><button type="button" data-close aria-label="关闭仓库"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div></header>
             <div class="auto-rewrite-library-layout"><aside class="auto-rewrite-library-sidebar"><div class="auto-rewrite-library-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-search placeholder="搜索名称或内容" aria-label="搜索修改意见"></div><div class="auto-rewrite-library-filters"><button type="button" data-filter="all">全部条目</button><button type="button" data-filter="active">当前生效</button></div><div class="auto-rewrite-library-list" data-list></div><p class="auto-rewrite-library-sort-note">按住条目或左侧把手可上下拖动排序</p></aside>
             <main class="auto-rewrite-library-editor-wrap"><div class="auto-rewrite-library-empty" data-empty><i class="fa-solid fa-book-open" aria-hidden="true"></i><b>保存一套可复用的修改意见</b><span>创建条目，再设置常驻或预设、角色绑定。</span><button type="button" data-create-first>新建条目</button></div><div class="auto-rewrite-library-editor" data-editor>
             <div class="auto-rewrite-library-entry-heading"><input class="text_pole" type="text" data-name placeholder="条目名称" aria-label="条目名称"><label class="auto-rewrite-quick-toggle"><input type="checkbox" data-enabled><span>启用</span></label></div>
@@ -955,7 +955,7 @@ export function createFeedbackLibraryUI({ getSettings, createMenu, onChange, onO
         dialog = shell;
         const cleanupDrag = setupListDrag(shell);
         const button = (selector, handler) => shell.querySelector(selector).addEventListener('click', handler);
-        button('[data-close]', () => shell.close()); button('[data-add]', add); button('[data-create-first]', add);
+        button('[data-theme-toggle]', () => onToggleTheme?.()); button('[data-close]', () => shell.close()); button('[data-add]', add); button('[data-create-first]', add);
         button('[data-mobile-back]', () => { menu.close(); setMobileView('list'); sync(); });
         button('[data-delete]', remove); button('[data-undo]', undo); button('[data-export]', exportLibrary);
         button('[data-import]', () => shell.querySelector('[data-file]').click());
@@ -1106,7 +1106,7 @@ export function createFeedbackLibraryUI({ getSettings, createMenu, onChange, onO
             const options = shell.querySelector('.auto-rewrite-entry-options');
             if (options) options.open = false;
         }
-        document.body.append(shell); sync(); shell.showModal();
+        document.body.append(shell); onOpen?.(shell); sync(); shell.showModal();
     }
 
     function renderList(composition) {

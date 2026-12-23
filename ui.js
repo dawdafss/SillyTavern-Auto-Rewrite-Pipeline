@@ -1,4 +1,4 @@
-import { createFeedbackLibraryUI, renderMarkdown } from './feedback-library-ui.js?v=4.4.1';
+import { createFeedbackLibraryUI, renderMarkdown } from './feedback-library-ui.js?v=4.5.0';
 
 function duration(ms) {
     const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -263,6 +263,35 @@ const MODE_OPTIONS = [
     { value: 'serial', label: '经典串行双轮（2次请求 · 同楼翻页）', tag: '原版', sub: '首轮生成完后再发起第2次请求重写' },
 ];
 
+const THEME_OPTIONS = [
+    { value: 'dark', label: '夜间深色（高对比护眼 · 默认）', tag: '夜间', sub: '清晰亮白文字 + 深邃磨砂暗底，适合暗光环境' },
+    { value: 'light', label: '日间明亮（清爽白昼 · 高清易读）', tag: '日间', sub: '暖白纸感底色 + 深墨高对比文字，彻底告别暗沉看不清' },
+    { value: 'auto', label: '跟随酒馆 / 系统亮暗（自动感应）', tag: '自动', sub: '自动识别当前酒馆主题底色明暗切换日间或夜间' },
+];
+
+function detectSillyTavernIsLight() {
+    if (typeof document === 'undefined') return false;
+    try {
+        const raw = getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeBodyColor').trim()
+            || (document.body ? getComputedStyle(document.body).color : '');
+        const rgb = raw.match(/rgba?\(\s*(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)/i);
+        if (rgb) {
+            const lum = 0.299 * Number(rgb[1]) + 0.587 * Number(rgb[2]) + 0.114 * Number(rgb[3]);
+            return lum < 128;
+        }
+        const hex = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+        if (hex) {
+            let h = hex[1];
+            if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+            const r = parseInt(h.slice(0, 2), 16);
+            const g = parseInt(h.slice(2, 4), 16);
+            const b = parseInt(h.slice(4, 6), 16);
+            return (0.299 * r + 0.587 * g + 0.114 * b) < 128;
+        }
+    } catch {}
+    return Boolean(globalThis.matchMedia?.('(prefers-color-scheme: light)').matches);
+}
+
 const TOOLBAR_MODE_OPTIONS = [
     { value: 'inline', label: '楼层底部内嵌栏（跟随最新消息底部）', tag: '默认', sub: '嵌入最新回复底部，也可点右侧图标切为悬浮窗' },
     { value: 'floating', label: '自由拖动悬浮窗（独立悬浮球 · 防遮挡）', tag: '手机推荐', sub: '悬浮在屏幕任意位置，不与前端状态栏卡片重叠' },
@@ -324,10 +353,52 @@ export function createRewriteUI({
         if (frame) { cancelAnimationFrame(frame); frame = null; }
         if (!document.hidden) refresh();
     };
+    const resolveEffectiveTheme = (pref = getSettings()?.uiTheme) => {
+        if (pref === 'light') return 'light';
+        if (pref === 'auto') return detectSillyTavernIsLight() ? 'light' : 'dark';
+        return 'dark';
+    };
+
+    const syncThemeButtons = effective => {
+        if (typeof document === 'undefined') return;
+        const isLight = effective === 'light';
+        const iconClass = isLight ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
+        const nextLabel = isLight ? '夜间' : '日间';
+        const tip = isLight ? '当前为日间明亮主题 · 点击切换为夜间深色' : '当前为夜间深色主题 · 点击切换为日间明亮';
+        for (const btn of document.querySelectorAll('[data-theme-toggle]')) {
+            const icon = btn.querySelector('i');
+            if (icon && icon.className !== iconClass) icon.className = iconClass;
+            const span = btn.querySelector('[data-theme-toggle-label]');
+            if (span) setText(span, nextLabel);
+            if (btn.title !== tip) btn.title = tip;
+            btn.dataset.effectiveTheme = effective;
+        }
+    };
+
+    const applyThemeToRoot = () => {
+        if (typeof document === 'undefined') return 'dark';
+        const effective = resolveEffectiveTheme(getSettings()?.uiTheme);
+        if (document.documentElement.dataset.arTheme !== effective) {
+            document.documentElement.dataset.arTheme = effective;
+        }
+        syncThemeButtons(effective);
+        return effective;
+    };
+
+    const toggleThemeQuick = () => {
+        const current = resolveEffectiveTheme(getSettings()?.uiTheme);
+        const next = current === 'light' ? 'dark' : 'light';
+        onRoute({ uiTheme: next });
+        applyThemeToRoot();
+        sync();
+        refresh();
+    };
+
     const library = createFeedbackLibraryUI({
         getSettings, createMenu: createFloatingMenu,
         onChange: () => { onLibraryChange(); sync(); refresh(); },
-        onOpen: () => menu.close(),
+        onOpen: shell => { menu.close(); if (shell) requestAnimationFrame(() => applyThemeToRoot()); },
+        onToggleTheme: toggleThemeQuick,
     });
     document.addEventListener('visibilitychange', onVisibility);
 
@@ -368,7 +439,7 @@ export function createRewriteUI({
                     <div class="auto-rewrite-update-text">
                         <div class="auto-rewrite-update-title">
                             <b data-update-headline>正文重写 · 流水线版</b>
-                            <span class="auto-rewrite-version-pill" data-version-pill>v4.4.1</span>
+                            <span class="auto-rewrite-version-pill" data-version-pill>v4.5.0</span>
                             <span class="auto-rewrite-update-new-pill" data-remote-pill hidden></span>
                         </div>
                         <small data-update-message>正在检查版本状态…</small>
@@ -388,15 +459,21 @@ export function createRewriteUI({
                     <span class="auto-rewrite-model-badge is-accent" data-mode-badge>单次请求 · 1倍等待</span>
                 </div>
                 <div class="auto-rewrite-preset-grid">
-                    <div class="auto-rewrite-preset-field">
-                        <span><i class="fa-solid fa-window-restore" aria-hidden="true"></i>操作栏显示位置</span>
-                        <button type="button" data-toolbar-mode class="auto-rewrite-select-btn" aria-label="操作栏显示形态" aria-haspopup="listbox" aria-expanded="false">
+                    <div class="auto-rewrite-preset-field is-full">
+                        <span><i class="fa-solid fa-diagram-project" aria-hidden="true"></i>重写机制</span>
+                        <button type="button" data-mode-select class="auto-rewrite-select-btn" aria-label="重写运行模式" aria-haspopup="listbox" aria-expanded="false">
                             <span class="auto-rewrite-select-text" data-btn-label></span><span class="auto-rewrite-select-tag" data-btn-tag hidden></span><i class="fa-solid fa-chevron-down auto-rewrite-caret" aria-hidden="true"></i>
                         </button>
                     </div>
                     <div class="auto-rewrite-preset-field">
-                        <span><i class="fa-solid fa-diagram-project" aria-hidden="true"></i>重写机制</span>
-                        <button type="button" data-mode-select class="auto-rewrite-select-btn" aria-label="重写运行模式" aria-haspopup="listbox" aria-expanded="false">
+                        <span><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i>界面主题配色</span>
+                        <button type="button" data-ui-theme class="auto-rewrite-select-btn" aria-label="插件界面日夜主题配色" aria-haspopup="listbox" aria-expanded="false">
+                            <span class="auto-rewrite-select-text" data-btn-label></span><span class="auto-rewrite-select-tag" data-btn-tag hidden></span><i class="fa-solid fa-chevron-down auto-rewrite-caret" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <div class="auto-rewrite-preset-field">
+                        <span><i class="fa-solid fa-window-restore" aria-hidden="true"></i>操作栏显示位置</span>
+                        <button type="button" data-toolbar-mode class="auto-rewrite-select-btn" aria-label="操作栏显示形态" aria-haspopup="listbox" aria-expanded="false">
                             <span class="auto-rewrite-select-text" data-btn-label></span><span class="auto-rewrite-select-tag" data-btn-tag hidden></span><i class="fa-solid fa-chevron-down auto-rewrite-caret" aria-hidden="true"></i>
                         </button>
                     </div>
@@ -458,6 +535,11 @@ export function createRewriteUI({
             const items = JSON.parse(btn.dataset.items || '[]');
             menu.open({ anchor: btn, box, items, value: btn.dataset.value || '', onPick, ...opts });
         };
+
+        const uiThemeBtn = root.querySelector('[data-ui-theme]');
+        uiThemeBtn.addEventListener('click', () => openBtnMenu(uiThemeBtn, value => {
+            onRoute({ uiTheme: value }); applyThemeToRoot(); sync(); refresh();
+        }));
 
         const toolbarModeBtn = root.querySelector('[data-toolbar-mode]');
         toolbarModeBtn.addEventListener('click', () => openBtnMenu(toolbarModeBtn, value => {
@@ -572,8 +654,9 @@ export function createRewriteUI({
      */
     const sync = () => {
         if (disposed) return;
+        applyThemeToRoot();
         const settings = getSettings();
-        const upd = getUpdateState?.() ?? { currentVersion: '4.4.1', status: 'idle', hasUpdate: false, message: '' };
+        const upd = getUpdateState?.() ?? { currentVersion: '4.5.0', status: 'idle', hasUpdate: false, message: '' };
         const isPipeline = settings.mode === 'pipeline';
 
         if (settingsEntry) {
@@ -640,6 +723,9 @@ export function createRewriteUI({
             setText(root.querySelector('[data-auto-title]'), isPipeline
                 ? '开启流水线预生成重写（每楼 1 次请求完成修订与下轮预演）'
                 : '首轮完成后自动重写（每楼 2 次请求串行重写）');
+
+            const uiThemeBtn = root.querySelector('[data-ui-theme]');
+            setDropdownButton(uiThemeBtn, THEME_OPTIONS, settings.uiTheme || 'dark');
 
             const toolbarModeBtn = root.querySelector('[data-toolbar-mode]');
             setDropdownButton(toolbarModeBtn, TOOLBAR_MODE_OPTIONS, settings.toolbarMode || 'inline');
@@ -771,7 +857,10 @@ export function createRewriteUI({
                     <small>PIPELINE INSPECTOR</small>
                     <h3>流水线预演与审稿检视 <span class="auto-rewrite-model-badge is-accent">第 ${reply.index + 1} 楼 · 第 ${reply.swipeId + 1} 版</span></h3>
                 </div>
-                <button type="button" class="auto-rewrite-icon-button" data-close aria-label="关闭检视器"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                <div class="auto-rewrite-dialog-head-actions">
+                    <button type="button" class="auto-rewrite-theme-btn" data-theme-toggle aria-label="切换日夜主题"><i class="fa-solid fa-sun" aria-hidden="true"></i><span data-theme-toggle-label>日间</span></button>
+                    <button type="button" class="auto-rewrite-icon-button" data-close aria-label="关闭检视器"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                </div>
             </div>
             <div class="auto-rewrite-inspector-tabs" role="tablist">
                 <button type="button" role="tab" data-tab="next" aria-selected="true"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>下轮预测初稿</span><small data-next-count></small></button>
@@ -894,6 +983,7 @@ export function createRewriteUI({
             await onSaveNextDraft?.(reply, '');
             renderInspector();
         });
+        modal.querySelector('[data-theme-toggle]').addEventListener('click', toggleThemeQuick);
         modal.querySelector('[data-close]').addEventListener('click', () => modal.close());
 
         let backdropPressed = false;
@@ -917,6 +1007,7 @@ export function createRewriteUI({
 
         inspectorDialog = modal;
         document.body.append(modal);
+        applyThemeToRoot();
         renderInspector();
         modal.showModal();
     };
@@ -929,7 +1020,7 @@ export function createRewriteUI({
         dialog.setAttribute('aria-label', '正文重写设置');
         const heading = document.createElement('div');
         heading.className = 'auto-rewrite-dialog-heading';
-        heading.innerHTML = '<div><small>PIPELINE &amp; REWRITE</small><h3 class="auto-rewrite-heading-row"><span>正文重写设置</span><span class="auto-rewrite-version-pill" data-dialog-version>v4.4.1</span></h3></div><button type="button" class="auto-rewrite-icon-button" aria-label="关闭设置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>';
+        heading.innerHTML = '<div><small>PIPELINE &amp; REWRITE</small><h3 class="auto-rewrite-heading-row"><span>正文重写设置</span><span class="auto-rewrite-version-pill" data-dialog-version>v4.5.0</span></h3></div><div class="auto-rewrite-dialog-head-actions"><button type="button" class="auto-rewrite-theme-btn" data-theme-toggle aria-label="切换日夜主题"><i class="fa-solid fa-sun" aria-hidden="true"></i><span data-theme-toggle-label>日间</span></button><button type="button" class="auto-rewrite-icon-button" data-close-settings aria-label="关闭设置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>';
         const form = controls();
         const activeDialog = dialog;
         let backdropPressed = false;
@@ -946,7 +1037,8 @@ export function createRewriteUI({
             backdropPressed = false;
             if (dismiss) activeDialog.close();
         });
-        heading.querySelector('button').addEventListener('click', () => dialog?.close());
+        heading.querySelector('[data-theme-toggle]').addEventListener('click', toggleThemeQuick);
+        heading.querySelector('[data-close-settings]').addEventListener('click', () => dialog?.close());
         dialog.append(heading, form);
         dialog.addEventListener('cancel', event => { if (menu.isOpen()) { event.preventDefault(); menu.close(); } });
         dialog.addEventListener('close', () => {
@@ -1084,6 +1176,7 @@ export function createRewriteUI({
                         </div>
                     </div>
                     <div class="auto-rewrite-float-head-btns">
+                        <button type="button" class="auto-rewrite-icon-button" data-theme-toggle title="切换日间明亮 / 夜间深色主题" aria-label="切换日夜主题"><i class="fa-solid fa-sun" aria-hidden="true"></i></button>
                         <button type="button" class="auto-rewrite-icon-button" data-to-inline title="嵌回消息楼层底部" aria-label="嵌回楼层底部"><i class="fa-solid fa-down-left-and-up-right-to-center" aria-hidden="true"></i></button>
                         <button type="button" class="auto-rewrite-icon-button auto-rewrite-gear-btn" data-settings title="重写设置" aria-label="重写设置"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span class="auto-rewrite-gear-dot" data-gear-update-dot hidden></span></button>
                         <button type="button" class="auto-rewrite-icon-button" data-float-collapse title="收起为迷你悬浮球" aria-label="收起悬浮窗"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
@@ -1110,6 +1203,7 @@ export function createRewriteUI({
 
         wireSharedControlEvents(root);
 
+        root.querySelector('[data-theme-toggle]').addEventListener('click', toggleThemeQuick);
         root.querySelector('[data-to-inline]').addEventListener('click', () => {
             onRoute({ toolbarMode: 'inline' });
             sync();
@@ -1292,7 +1386,7 @@ export function createRewriteUI({
         if (gearBtn) {
             gearBtn.title = updNow?.hasUpdate
                 ? `重写设置（v${updNow.currentVersion} → 发现新版本，点击打开一键更新）`
-                : `重写设置（当前版本 v${updNow?.currentVersion || '4.4.1'}）`;
+                : `重写设置（当前版本 v${updNow?.currentVersion || '4.5.0'}）`;
         }
 
         const autoToggle = surface.querySelector('[data-auto]');
@@ -1379,7 +1473,7 @@ export function createRewriteUI({
             } else {
                 if (!floatWidget) floatWidget = makeFloatingWidget();
                 const justMounted = !floatWidget.isConnected;
-                if (justMounted) document.body.append(floatWidget);
+                if (justMounted) { document.body.append(floatWidget); applyThemeToRoot(); }
 
                 const expanded = Boolean(view.floatExpanded);
                 floatWidget.dataset.expanded = String(expanded);
@@ -1434,7 +1528,7 @@ export function createRewriteUI({
             settingsEntry = document.createElement('div');
             settingsEntry.id = 'auto-rewrite-settings-entry';
             settingsEntry.className = 'extension_container auto-rewrite-entry';
-            settingsEntry.innerHTML = '<span class="auto-rewrite-entry-icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><span class="auto-rewrite-entry-title">正文重写 · 流水线 <small class="auto-rewrite-entry-ver" data-entry-version>v4.4.1</small></span><button type="button" class="menu_button auto-rewrite-entry-button" aria-label="打开正文重写设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="auto-rewrite-settings-dialog"><span class="auto-rewrite-entry-upd" data-entry-update-dot hidden>有更新</span><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>设置</span></button>';
+            settingsEntry.innerHTML = '<span class="auto-rewrite-entry-icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><span class="auto-rewrite-entry-title">正文重写 · 流水线 <small class="auto-rewrite-entry-ver" data-entry-version>v4.5.0</small></span><button type="button" class="menu_button auto-rewrite-entry-button" aria-label="打开正文重写设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="auto-rewrite-settings-dialog"><span class="auto-rewrite-entry-upd" data-entry-update-dot hidden>有更新</span><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>设置</span></button>';
             settingsEntry.querySelector('button').addEventListener('click', openSettings);
             settingsTarget.append(settingsEntry);
         }
@@ -1487,6 +1581,7 @@ export function createRewriteUI({
             settingsEntry?.remove();
             bar?.remove();
             floatWidget?.remove();
+            delete document.documentElement.dataset.arTheme;
             forms.clear();
         },
     };

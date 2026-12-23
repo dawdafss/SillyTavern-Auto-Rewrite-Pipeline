@@ -3,15 +3,15 @@ import { getContext } from '../../../extensions.js';
 import { SWIPE_STATE } from '../../../constants.js';
 import { hasPendingFileAttachment } from '../../../chats.js';
 import { getRegexedString, regex_placement } from '../../regex/engine.js';
-import { createRewriteUI } from './ui.js?v=4.4.1';
-import { createExtensionUpdater } from './updater.js?v=4.4.1';
-import { createModelRouting } from './model-routing.js?v=4.4.1';
-import { normalizeEntry, ensureFeedbackLibrary, composedFeedback, rebindCharacter } from './feedback-library.js?v=4.4.1';
-import { createBackgroundScheduler, disposeBackgroundDelays } from './background-scheduler.js?v=4.4.1';
-import { mvuBusy, mvuFeedback, prepareMvu, resetMvuFeedback, finishMvu, syncMvuChat, waitMvuWindow } from './mvu-compat.js?v=4.4.1';
+import { createRewriteUI } from './ui.js?v=4.5.0';
+import { createExtensionUpdater } from './updater.js?v=4.5.0';
+import { createModelRouting } from './model-routing.js?v=4.5.0';
+import { normalizeEntry, ensureFeedbackLibrary, composedFeedback, rebindCharacter } from './feedback-library.js?v=4.5.0';
+import { createBackgroundScheduler, disposeBackgroundDelays } from './background-scheduler.js?v=4.5.0';
+import { mvuBusy, mvuFeedback, prepareMvu, resetMvuFeedback, finishMvu, syncMvuChat, waitMvuWindow } from './mvu-compat.js?v=4.5.0';
 import { canRewriteInplace, prepareInplace, generateInplace, commitInplace, restoreInplace,
-    recoverInplace, ownsInplace, updateInplacePrompts, clearInplacePrompts, getInplaceReply, rememberStoppedInplace } from './inplace-rewrite.js?v=4.4.1';
-import { REVISION, TEMP, remember, collapse, restore, recover, markStaging, liveReply, showStaging, versionLink, jumpVersion, ownsTail, rememberStoppedFallback } from './revisions.js?v=4.4.1';
+    recoverInplace, ownsInplace, updateInplacePrompts, clearInplacePrompts, getInplaceReply, rememberStoppedInplace } from './inplace-rewrite.js?v=4.5.0';
+import { REVISION, TEMP, remember, collapse, restore, recover, markStaging, liveReply, showStaging, versionLink, jumpVersion, ownsTail, rememberStoppedFallback } from './revisions.js?v=4.5.0';
 import {
     PIPELINE_KEY, extractPipelineBlocks, stripManualCritiquePreBlocks, hasUnstrippedPipelineTags,
     detectStreamingPhase, buildPipelineDirective, wrapManualRewriteFeedback,
@@ -19,7 +19,7 @@ import {
     syncPipelineSwipe, updateMessageNextDraft, resolvePipelineTurnContext,
     armPipelinePrompt, clearPipelinePrompt, applyPipelineMaxTokens,
     applyLivePipelineDom, keepUnclosedAuditOpen, clearLivePipelineDom, settlePipelineMessage, pruneOldPipelineMetadata,
-} from './pipeline-rewrite.js?v=4.4.1';
+} from './pipeline-rewrite.js?v=4.5.0';
 
 const KEY = 'rewrite_writer_pipeline';
 const LEGACY_KEY = 'rewrite_writer';
@@ -580,6 +580,7 @@ function settings() {
     if (!Number.isInteger(all[KEY].minMaxTokens) || all[KEY].minMaxTokens < 0) { all[KEY].minMaxTokens = 6144; changed = true; }
     if (!['match', '800', '1500', '2500'].includes(all[KEY].draftWordCount)) { all[KEY].draftWordCount = '1500'; changed = true; }
     if (!['inline', 'floating'].includes(all[KEY].toolbarMode)) { all[KEY].toolbarMode = 'inline'; changed = true; }
+    if (!['dark', 'light', 'auto'].includes(all[KEY].uiTheme)) { all[KEY].uiTheme = 'dark'; changed = true; }
     if (typeof all[KEY].floatExpanded !== 'boolean') { all[KEY].floatExpanded = false; changed = true; }
     if (all[KEY].floatPos != null && (typeof all[KEY].floatPos !== 'object' || !Number.isFinite(all[KEY].floatPos.x) || !Number.isFinite(all[KEY].floatPos.y))) {
         all[KEY].floatPos = null; changed = true;
@@ -733,6 +734,7 @@ function view() {
         mode: s.mode,
         auto: s.auto,
         toolbarMode: s.toolbarMode || 'inline',
+        uiTheme: s.uiTheme || 'dark',
         floatExpanded: Boolean(s.floatExpanded),
         floatPos: s.floatPos || null,
         reply,

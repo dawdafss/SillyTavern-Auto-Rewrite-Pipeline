@@ -2652,3 +2652,756 @@ button.auto-rewrite-float-pill:hover {
     }
 }
 
+/* ==========================================================================
+   v4.5.0 — Switchable Daytime Light Theme (日间明亮) & Dark-Mode Contrast Lock
+   ========================================================================== */
+
+/* Layout helper: full-width top row inside 2-column preset grid + header action bar */
+.auto-rewrite-preset-field.is-full {
+    grid-column: 1 / -1;
+}
+.auto-rewrite-dialog-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+}
+.auto-rewrite-dialog button.auto-rewrite-theme-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(182, 164, 248, .34);
+    background: rgba(182, 164, 248, .12);
+    color: #e4dcff;
+    font-size: .77em;
+    font-weight: 600;
+    cursor: pointer;
+}
+.auto-rewrite-dialog button.auto-rewrite-theme-btn i {
+    color: #ffd479;
+    font-size: .95em;
+}
+.auto-rewrite-dialog button.auto-rewrite-theme-btn:hover {
+    border-color: rgba(182, 164, 248, .68);
+    background: rgba(182, 164, 248, .22);
+}
+
+/* --------------------------------------------------------------------------
+   A. Nighttime Dark Mode Contrast Lock (:root:not([data-ar-theme="light"]))
+   Ensures dark surfaces ALWAYS render crisp bright light text (even if the user's
+   SillyTavern theme is light with dark --SmartThemeBodyColor!) and lifts dim text.
+   -------------------------------------------------------------------------- */
+:root:not([data-ar-theme="light"]) {
+    --ar-accent: #a692f8;
+    --ar-accent-deep: #7f63e8;
+    --ar-accent-ink: #ebe5ff;
+    --ar-accent-icon: #c3b3ff;
+    --ar-accent-soft: rgba(154, 132, 244, .18);
+    --ar-accent-line: rgba(182, 164, 248, .4);
+    --ar-surface-subtle: rgba(255, 255, 255, .07);
+    --ar-surface-hover: rgba(182, 164, 248, .16);
+    --ar-hairline: rgba(210, 200, 255, .22);
+}
+:root:not([data-ar-theme="light"]) :is(
+    .auto-rewrite-dialog,
+    .auto-rewrite-menu,
+    .auto-rewrite-quick-box,
+    .auto-rewrite-float,
+    button.auto-rewrite-float-pill,
+    #chat > .mes > .auto-rewrite-actions > .auto-rewrite-row
+) {
+    color: #f3f1fc !important;
+}
+:root:not([data-ar-theme="light"]) #chat > .mes > .auto-rewrite-actions button {
+    color: #f0eefb;
+}
+:root:not([data-ar-theme="light"]) .auto-rewrite-quick-input {
+    color: #f4f2fc !important;
+}
+:root:not([data-ar-theme="light"]) .auto-rewrite-quick-input::placeholder {
+    color: rgba(226, 220, 248, .56) !important;
+}
+:root:not([data-ar-theme="light"]) :is(
+    .auto-rewrite-update-text small,
+    .auto-rewrite-sub-toggle small,
+    .auto-rewrite-setting-toggle small,
+    .auto-rewrite-model-heading small,
+    .auto-rewrite-library-context,
+    .auto-rewrite-note,
+    .auto-rewrite-status
+) {
+    opacity: .82;
+}
+:root:not([data-ar-theme="light"]) :is(
+    .ar-live-surface,
+    .auto-rewrite-library-preview .ar-md-preview-box,
+    .auto-rewrite-inspector-preview,
+    .auto-rewrite-library-dialog :is(input.text_pole, textarea.text_pole)
+) {
+    background: rgba(14, 13, 24, .82) !important;
+    color: #f2f0fb !important;
+    border-color: rgba(182, 164, 248, .26) !important;
+}
+
+/* --------------------------------------------------------------------------
+   B. Daytime Light Theme (:root[data-ar-theme="light"])
+   Warm paper-white surfaces + deep slate-ink typography + royal indigo accents.
+   -------------------------------------------------------------------------- */
+:root[data-ar-theme="light"] {
+    --ar-accent: #6344df;
+    --ar-accent-deep: #4f31c9;
+    --ar-accent-ink: #351c9e;
+    --ar-accent-icon: #5839d4;
+    --ar-accent-soft: rgba(99, 68, 223, .11);
+    --ar-accent-line: rgba(99, 68, 223, .32);
+    --ar-surface-subtle: rgba(34, 27, 68, .055);
+    --ar-surface-hover: rgba(99, 68, 223, .12);
+    --ar-hairline: rgba(46, 38, 86, .18);
+}
+
+/* 1. Extensions panel entry */
+:root[data-ar-theme="light"] .extension_container.auto-rewrite-entry {
+    background: linear-gradient(110deg, rgba(99, 68, 223, .09), rgba(255, 255, 255, .94));
+    border-color: rgba(99, 68, 223, .26);
+    color: #1c182b;
+}
+:root[data-ar-theme="light"] .auto-rewrite-entry-icon {
+    color: #5839d4;
+    background: rgba(99, 68, 223, .12);
+}
+:root[data-ar-theme="light"] .auto-rewrite-entry-ver {
+    color: #4427b8;
+    background: rgba(99, 68, 223, .1);
+    border-color: rgba(99, 68, 223, .26);
+}
+:root[data-ar-theme="light"] .auto-rewrite-entry-upd {
+    color: #0a6939;
+    background: rgba(16, 185, 129, .18);
+    border-color: rgba(16, 185, 129, .45);
+}
+:root[data-ar-theme="light"] #auto-rewrite-settings-entry > button.auto-rewrite-entry-button {
+    background: #ffffff;
+    color: #1c182b;
+    border-color: rgba(99, 68, 223, .28);
+    box-shadow: 0 1px 2px rgba(28, 22, 58, .06);
+}
+:root[data-ar-theme="light"] #auto-rewrite-settings-entry > button.auto-rewrite-entry-button i {
+    color: #5839d4;
+}
+:root[data-ar-theme="light"] #auto-rewrite-settings-entry > button.auto-rewrite-entry-button:hover {
+    background: rgba(99, 68, 223, .1);
+    border-color: rgba(99, 68, 223, .5);
+}
+
+/* 2. Inline message-footer toolbar & Quick Feedback popup */
+:root[data-ar-theme="light"] #chat > .mes > .auto-rewrite-actions > .auto-rewrite-row {
+    background: rgba(252, 251, 255, .95);
+    border-color: rgba(99, 68, 223, .28);
+    color: #1c182b;
+    box-shadow: 0 6px 20px rgba(26, 20, 56, .15), inset 0 1px 0 #ffffff;
+}
+:root[data-ar-theme="light"] .auto-rewrite-actions button {
+    color: #211c34;
+    background: rgba(99, 68, 223, .055);
+    box-shadow: inset 0 0 0 1px rgba(46, 38, 86, .16);
+    opacity: .95;
+}
+:root[data-ar-theme="light"] .auto-rewrite-actions button:not(:disabled):hover {
+    background: rgba(99, 68, 223, .13);
+    color: #29157d;
+}
+:root[data-ar-theme="light"] .auto-rewrite-actions [data-rewrite] {
+    color: #361c9e;
+    background: linear-gradient(135deg, rgba(99, 68, 223, .18), rgba(99, 68, 223, .09));
+    box-shadow: inset 0 0 0 1px rgba(99, 68, 223, .38);
+}
+:root[data-ar-theme="light"] .auto-rewrite-actions [data-rewrite].auto-rewrite-primary {
+    background: linear-gradient(135deg, rgba(99, 68, 223, .22), rgba(99, 68, 223, .12));
+    box-shadow: inset 0 0 0 1px rgba(99, 68, 223, .46);
+}
+:root[data-ar-theme="light"] .auto-rewrite-inspect-btn > i {
+    color: #5839d4;
+}
+:root[data-ar-theme="light"] .auto-rewrite-meta {
+    color: #3c3556;
+    opacity: .92;
+}
+:root[data-ar-theme="light"] .auto-rewrite-actions .auto-rewrite-quick-toggle {
+    color: #211c34;
+    background: rgba(99, 68, 223, .05);
+}
+:root[data-ar-theme="light"] .auto-rewrite-actions .auto-rewrite-quick-toggle:has(input:checked) {
+    color: #351c9e;
+    background: rgba(99, 68, 223, .13);
+    box-shadow: inset 0 0 0 1px rgba(99, 68, 223, .36);
+}
+:root[data-ar-theme="light"] .auto-rewrite-gear-dot {
+    background: #10b981;
+    box-shadow: 0 0 0 2px #ffffff;
+}
+:root[data-ar-theme="light"] .auto-rewrite-pipe-dot {
+    background: rgba(60, 52, 96, .28);
+}
+:root[data-ar-theme="light"] .auto-rewrite-pipe-dot[data-state="ready"] {
+    background: #10b981;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, .24);
+}
+:root[data-ar-theme="light"] .auto-rewrite-pipe-dot[data-state="truncated"] {
+    background: #ea8c00;
+    box-shadow: 0 0 0 2px rgba(234, 140, 0, .24);
+}
+:root[data-ar-theme="light"] .auto-rewrite-pipe-dot[data-state="busy"] {
+    background: #6344df;
+    box-shadow: 0 0 0 2px rgba(99, 68, 223, .25);
+}
+
+:root[data-ar-theme="light"] .auto-rewrite-quick-box {
+    background: rgba(252, 251, 255, .98) !important;
+    color: #1c182b !important;
+    border-color: rgba(99, 68, 223, .36) !important;
+    box-shadow: 0 16px 40px rgba(26, 20, 56, .2), inset 0 1px 0 #ffffff !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-quick-input {
+    background: #ffffff !important;
+    color: #1c182b !important;
+    border-color: rgba(99, 68, 223, .28) !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-quick-input::placeholder {
+    color: rgba(58, 50, 88, .54) !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-quick-input:focus {
+    border-color: #5839d4 !important;
+    box-shadow: 0 0 0 3px rgba(99, 68, 223, .15) !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-actions .auto-rewrite-quick-mode,
+:root[data-ar-theme="light"] .auto-rewrite-quick-mode {
+    background: #f3f1fa !important;
+    color: #26203b !important;
+    border-color: rgba(46, 38, 86, .22) !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-actions .auto-rewrite-quick-mode[data-mode="replace"],
+:root[data-ar-theme="light"] .auto-rewrite-quick-mode[data-mode="replace"] {
+    background: rgba(99, 68, 223, .16) !important;
+    color: #361c9e !important;
+    border-color: rgba(99, 68, 223, .48) !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-actions .auto-rewrite-quick-run,
+:root[data-ar-theme="light"] .auto-rewrite-quick-run {
+    background: linear-gradient(135deg, #6b4ce6, #5335cc) !important;
+    color: #ffffff !important;
+    border-color: #4b2ec2 !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-actions .auto-rewrite-quick-run i,
+:root[data-ar-theme="light"] .auto-rewrite-quick-run i {
+    color: #ffffff !important;
+}
+
+/* 3. Draggable Floating Window (悬浮窗) in Daytime Light Theme */
+:root[data-ar-theme="light"] .auto-rewrite-float {
+    color: #1c182b;
+}
+:root[data-ar-theme="light"] button.auto-rewrite-float-pill {
+    background: linear-gradient(145deg, #ffffff, #f2effb);
+    color: #1e1930;
+    border-color: rgba(99, 68, 223, .38);
+    box-shadow: 0 10px 28px rgba(26, 20, 56, .18), inset 0 1px 0 #ffffff;
+}
+:root[data-ar-theme="light"] button.auto-rewrite-float-pill:hover {
+    border-color: rgba(99, 68, 223, .68);
+    box-shadow: 0 12px 32px rgba(26, 20, 56, .24), 0 0 0 2px rgba(99, 68, 223, .15);
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-wand {
+    color: #5839d4;
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-panel {
+    background: linear-gradient(160deg, #fdfcff, #f3f1fa);
+    color: #1c182b;
+    border-color: rgba(99, 68, 223, .34);
+    box-shadow: 0 22px 52px rgba(26, 20, 56, .22), inset 0 1px 0 #ffffff;
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-header {
+    border-bottom-color: rgba(99, 68, 223, .16);
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-grip {
+    color: #5839d4;
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-title > b {
+    color: #1c182b;
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-head-btns button.auto-rewrite-icon-button {
+    background: rgba(99, 68, 223, .07);
+    color: #2c2545;
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-head-btns button.auto-rewrite-icon-button:hover {
+    background: rgba(99, 68, 223, .16);
+    border-color: rgba(99, 68, 223, .38);
+    color: #29157d;
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-grid > button {
+    background: #ffffff;
+    color: #1f1a33;
+    border-color: rgba(99, 68, 223, .24);
+    box-shadow: 0 1px 2px rgba(26, 20, 56, .05);
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-grid > button:hover:not(:disabled) {
+    background: rgba(99, 68, 223, .1);
+    border-color: rgba(99, 68, 223, .5);
+    color: #29157d;
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-grid > button.auto-rewrite-primary {
+    background: linear-gradient(135deg, rgba(99, 68, 223, .18), rgba(99, 68, 223, .09));
+    color: #351c9e;
+    border-color: rgba(99, 68, 223, .45);
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-grid > button.auto-rewrite-primary i {
+    color: #5839d4;
+}
+:root[data-ar-theme="light"] .auto-rewrite-quick-box.is-in-float {
+    background: #efecf8 !important;
+    border-color: rgba(99, 68, 223, .24) !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-footer {
+    border-top-color: rgba(99, 68, 223, .15);
+}
+:root[data-ar-theme="light"] .auto-rewrite-float-footer > small {
+    color: #4d4668;
+    opacity: .92;
+}
+
+/* 4. All Dialogs (Settings, Feedback Library, Draft Inspector) */
+:root[data-ar-theme="light"] .auto-rewrite-dialog {
+    background: #faf9fe !important;
+    color: #1c182b !important;
+    border-color: rgba(99, 68, 223, .28) !important;
+    box-shadow: 0 24px 64px rgba(24, 18, 54, .24), inset 0 1px 0 #ffffff !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-dialog::backdrop {
+    background: rgba(20, 16, 40, .32);
+    backdrop-filter: blur(4px);
+}
+:root[data-ar-theme="light"] .auto-rewrite-dialog-heading small,
+:root[data-ar-theme="light"] .auto-rewrite-library-heading small {
+    color: #5839d4;
+    font-weight: 600;
+}
+:root[data-ar-theme="light"] .auto-rewrite-dialog-heading h3,
+:root[data-ar-theme="light"] .auto-rewrite-library-heading h3 {
+    color: #181426;
+}
+:root[data-ar-theme="light"] .auto-rewrite-version-pill {
+    background: rgba(99, 68, 223, .12);
+    border-color: rgba(99, 68, 223, .32);
+    color: #3f24ad;
+}
+:root[data-ar-theme="light"] .auto-rewrite-dialog button {
+    background: #ffffff;
+    color: #1f1a33;
+    border-color: rgba(46, 38, 86, .2);
+}
+:root[data-ar-theme="light"] .auto-rewrite-dialog button:hover:not(:disabled) {
+    background: rgba(99, 68, 223, .1);
+    border-color: rgba(99, 68, 223, .46);
+    color: #29157d;
+}
+:root[data-ar-theme="light"] .auto-rewrite-dialog .auto-rewrite-icon-button {
+    background: rgba(99, 68, 223, .06);
+    border-color: rgba(99, 68, 223, .16);
+    color: #2d2646;
+    opacity: .9;
+}
+:root[data-ar-theme="light"] .auto-rewrite-dialog button.auto-rewrite-theme-btn {
+    background: rgba(99, 68, 223, .11);
+    border-color: rgba(99, 68, 223, .34);
+    color: #381ea3;
+}
+:root[data-ar-theme="light"] .auto-rewrite-dialog button.auto-rewrite-theme-btn i {
+    color: #5839d4;
+}
+
+/* 5. Update Card in Daytime Light Theme */
+:root[data-ar-theme="light"] .auto-rewrite-update-card {
+    background: linear-gradient(145deg, rgba(99, 68, 223, .06), #ffffff);
+    border-color: rgba(99, 68, 223, .22);
+}
+:root[data-ar-theme="light"] .auto-rewrite-update-card[data-state="update_available"],
+:root[data-ar-theme="light"] .auto-rewrite-update-card[data-state="updated"] {
+    background: linear-gradient(145deg, rgba(16, 185, 129, .12), #ffffff);
+    border-color: rgba(16, 185, 129, .45);
+}
+:root[data-ar-theme="light"] .auto-rewrite-update-card[data-state="error"] {
+    background: linear-gradient(145deg, rgba(245, 158, 11, .13), #ffffff);
+    border-color: rgba(217, 119, 6, .42);
+}
+:root[data-ar-theme="light"] .auto-rewrite-update-icon {
+    background: rgba(99, 68, 223, .11);
+    border-color: rgba(99, 68, 223, .24);
+    color: #5839d4;
+}
+:root[data-ar-theme="light"] .auto-rewrite-update-card[data-state="update_available"] .auto-rewrite-update-icon,
+:root[data-ar-theme="light"] .auto-rewrite-update-card[data-state="updated"] .auto-rewrite-update-icon {
+    background: rgba(16, 185, 129, .16);
+    border-color: rgba(16, 185, 129, .4);
+    color: #0b7a44;
+}
+:root[data-ar-theme="light"] .auto-rewrite-update-card[data-state="error"] .auto-rewrite-update-icon {
+    background: rgba(245, 158, 11, .16);
+    border-color: rgba(217, 119, 6, .4);
+    color: #b45309;
+}
+:root[data-ar-theme="light"] .auto-rewrite-update-new-pill {
+    background: rgba(16, 185, 129, .16);
+    border-color: rgba(16, 185, 129, .46);
+    color: #0a6939;
+}
+:root[data-ar-theme="light"] .auto-rewrite-update-text small {
+    color: #4b4466;
+    opacity: .94;
+}
+:root[data-ar-theme="light"] .auto-rewrite-dialog button.auto-rewrite-update-primary {
+    background: #10965f;
+    border-color: #0c7d4e;
+    color: #ffffff;
+}
+:root[data-ar-theme="light"] .auto-rewrite-dialog button.auto-rewrite-update-primary:hover:not(:disabled) {
+    background: #0d8252;
+    border-color: #096941;
+    color: #ffffff;
+}
+:root[data-ar-theme="light"] a.auto-rewrite-update-link.is-zip {
+    background: rgba(245, 158, 11, .15);
+    border-color: rgba(217, 119, 6, .45);
+    color: #8a4600 !important;
+}
+
+/* 6. Settings Toggles, Cards, Selects & Model Routing in Daytime Light Theme */
+:root[data-ar-theme="light"] .auto-rewrite-setting-toggle {
+    background: #ffffff;
+    border-color: rgba(99, 68, 223, .22);
+    box-shadow: 0 1px 3px rgba(26, 20, 56, .04);
+}
+:root[data-ar-theme="light"] .auto-rewrite-setting-toggle:hover {
+    background: #f5f3fc;
+    border-color: rgba(99, 68, 223, .42);
+}
+:root[data-ar-theme="light"] .auto-rewrite-preset-card,
+:root[data-ar-theme="light"] details.auto-rewrite-model-card,
+:root[data-ar-theme="light"] .auto-rewrite-entry-options,
+:root[data-ar-theme="light"] .auto-rewrite-library-summary {
+    background: #f2f0f9;
+    border-color: rgba(99, 68, 223, .22);
+    box-shadow: inset 0 1px 0 #ffffff;
+}
+:root[data-ar-theme="light"] .auto-rewrite-pipeline-head h4 i,
+:root[data-ar-theme="light"] .auto-rewrite-preset-field > span i,
+:root[data-ar-theme="light"] .auto-rewrite-library-summary-heading > div > i {
+    color: #5839d4;
+}
+:root[data-ar-theme="light"] .auto-rewrite-pipeline-switches,
+:root[data-ar-theme="light"] .auto-rewrite-route-group {
+    border-top-color: rgba(99, 68, 223, .15);
+}
+:root[data-ar-theme="light"] .auto-rewrite-sub-toggle {
+    background: #ffffff;
+    border-color: rgba(99, 68, 223, .2);
+}
+:root[data-ar-theme="light"] .auto-rewrite-sub-toggle:hover {
+    background: #f7f5fd;
+    border-color: rgba(99, 68, 223, .42);
+}
+:root[data-ar-theme="light"] .auto-rewrite-sub-toggle small,
+:root[data-ar-theme="light"] .auto-rewrite-setting-toggle small,
+:root[data-ar-theme="light"] .auto-rewrite-model-hint,
+:root[data-ar-theme="light"] .auto-rewrite-library-context,
+:root[data-ar-theme="light"] .auto-rewrite-status {
+    color: #4c4566;
+    opacity: .92;
+}
+:root[data-ar-theme="light"] .auto-rewrite-quick-toggle input,
+:root[data-ar-theme="light"] .auto-rewrite-setting-toggle input,
+:root[data-ar-theme="light"] .auto-rewrite-sub-toggle input {
+    background: rgba(58, 48, 102, .22);
+    border-color: rgba(58, 48, 102, .32);
+}
+:root[data-ar-theme="light"] .auto-rewrite-quick-toggle input::after,
+:root[data-ar-theme="light"] .auto-rewrite-setting-toggle input::after,
+:root[data-ar-theme="light"] .auto-rewrite-sub-toggle input::after {
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+}
+:root[data-ar-theme="light"] .auto-rewrite-quick-toggle input:checked,
+:root[data-ar-theme="light"] .auto-rewrite-setting-toggle input:checked,
+:root[data-ar-theme="light"] .auto-rewrite-sub-toggle input:checked {
+    background: linear-gradient(135deg, #7658eb, #5536ce);
+    border-color: #4a2cc0;
+}
+
+:root[data-ar-theme="light"] button.auto-rewrite-select-btn,
+:root[data-ar-theme="light"] .auto-rewrite-combo {
+    background: #ffffff;
+    color: #1c182b;
+    border-color: rgba(99, 68, 223, .28);
+    box-shadow: 0 1px 2px rgba(26, 20, 56, .04);
+}
+:root[data-ar-theme="light"] button.auto-rewrite-select-btn:hover:not(:disabled),
+:root[data-ar-theme="light"] .auto-rewrite-combo:hover {
+    background: #fcfbff;
+    border-color: rgba(99, 68, 223, .52);
+}
+:root[data-ar-theme="light"] .auto-rewrite-combo input {
+    color: #1c182b !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-combo input::placeholder {
+    color: rgba(58, 50, 88, .5);
+    opacity: 1;
+}
+:root[data-ar-theme="light"] button.auto-rewrite-combo-btn,
+:root[data-ar-theme="light"] .auto-rewrite-caret {
+    color: #5839d4;
+}
+:root[data-ar-theme="light"] button.auto-rewrite-combo-btn.auto-rewrite-picker-btn[aria-expanded="true"],
+:root[data-ar-theme="light"] button.auto-rewrite-combo-btn:hover:not(:disabled) {
+    color: #351c9e;
+    background: rgba(99, 68, 223, .13) !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-select-tag,
+:root[data-ar-theme="light"] .auto-rewrite-menu-tag,
+:root[data-ar-theme="light"] .auto-rewrite-role-tag.is-accent,
+:root[data-ar-theme="light"] .auto-rewrite-model-badge.is-accent,
+:root[data-ar-theme="light"] .auto-rewrite-library-count {
+    background: rgba(99, 68, 223, .12);
+    border-color: rgba(99, 68, 223, .28);
+    color: #3e23ad;
+}
+:root[data-ar-theme="light"] .auto-rewrite-role-tag,
+:root[data-ar-theme="light"] .auto-rewrite-model-badge {
+    background: rgba(46, 38, 86, .08);
+    border-color: rgba(46, 38, 86, .18);
+    color: #2f2847;
+}
+
+/* 7. Floating Dropdown Menu (.auto-rewrite-menu) in Daytime Light Theme */
+:root[data-ar-theme="light"] .auto-rewrite-menu {
+    background: #ffffff !important;
+    color: #1c182b !important;
+    border-color: rgba(99, 68, 223, .34) !important;
+    box-shadow: 0 18px 46px rgba(24, 18, 54, .2), inset 0 1px 0 #ffffff !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-menu-search {
+    background: #f5f3fc;
+    border-bottom-color: rgba(99, 68, 223, .18);
+}
+:root[data-ar-theme="light"] .auto-rewrite-menu-search i,
+:root[data-ar-theme="light"] .auto-rewrite-menu-check {
+    color: #5839d4;
+}
+:root[data-ar-theme="light"] .auto-rewrite-menu-search input {
+    color: #1c182b !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-menu button.auto-rewrite-menu-item {
+    color: #1e1930;
+}
+:root[data-ar-theme="light"] .auto-rewrite-menu button.auto-rewrite-menu-item.is-active,
+:root[data-ar-theme="light"] .auto-rewrite-menu button.auto-rewrite-menu-item:hover:not(:disabled),
+:root[data-ar-theme="light"] .auto-rewrite-menu button.auto-rewrite-menu-item:focus-visible {
+    background: rgba(99, 68, 223, .1) !important;
+    color: #28147a;
+}
+:root[data-ar-theme="light"] .auto-rewrite-menu button.auto-rewrite-menu-item[aria-selected="true"] {
+    background: rgba(99, 68, 223, .16) !important;
+    color: #331b96;
+}
+:root[data-ar-theme="light"] .auto-rewrite-menu-sub {
+    color: #575072;
+    opacity: .9;
+}
+
+/* 8. Feedback Library Summary, Dialog & Live Markdown Editor in Daytime Light Theme */
+:root[data-ar-theme="light"] .auto-rewrite-summary-chip {
+    background: #ffffff;
+    border-color: rgba(99, 68, 223, .22);
+    color: #1e1930;
+}
+:root[data-ar-theme="light"] .auto-rewrite-summary-chip[data-active="true"] {
+    background: rgba(99, 68, 223, .12);
+    border-color: rgba(99, 68, 223, .44);
+    color: #2c1682;
+}
+:root[data-ar-theme="light"] .auto-rewrite-summary-chip[data-active="true"] .auto-rewrite-chip-dot {
+    background: #10b981;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, .24);
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-preview summary {
+    color: #4629b8;
+    font-weight: 600;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-heading {
+    border-bottom-color: rgba(99, 68, 223, .16);
+    background: #f5f3fc;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-sidebar {
+    background: #f2f0f9;
+    border-right-color: rgba(99, 68, 223, .16);
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-search {
+    background: #ffffff;
+    border-color: rgba(99, 68, 223, .24);
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-search > i {
+    color: #5839d4;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-search > input {
+    color: #1c182b;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-filters > button[aria-pressed="true"],
+:root[data-ar-theme="light"] .auto-rewrite-library-scope button[aria-pressed="true"],
+:root[data-ar-theme="light"] .auto-rewrite-library-match button[aria-pressed="true"],
+:root[data-ar-theme="light"] .auto-rewrite-library-dialog button.is-primary {
+    background: rgba(99, 68, 223, .15);
+    border-color: rgba(99, 68, 223, .38);
+    color: #351c9e;
+    font-weight: 600;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-scope {
+    background: #eae7f5;
+    border-color: rgba(99, 68, 223, .18);
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-bindings {
+    background: #ffffff;
+    border-color: rgba(99, 68, 223, .18);
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-row {
+    background: rgba(255, 255, 255, .6);
+    border-color: rgba(99, 68, 223, .12);
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-row[data-selected="true"] {
+    background: #ffffff;
+    border-color: rgba(99, 68, 223, .44);
+    box-shadow: 0 3px 10px rgba(26, 20, 56, .07);
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-order {
+    background: rgba(99, 68, 223, .11);
+    color: #4528b8;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-row-text small {
+    color: #5b5475;
+    opacity: .9;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-row-text small.is-active {
+    color: #0b7a44;
+    font-weight: 600;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-entry-tools [data-delete]:hover {
+    color: #be123c;
+    border-color: rgba(225, 29, 72, .38);
+    background: rgba(225, 29, 72, .08);
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-dialog :is(input.text_pole, textarea.text_pole) {
+    background: #ffffff !important;
+    color: #1c182b !important;
+    border: 1px solid rgba(99, 68, 223, .28) !important;
+}
+:root[data-ar-theme="light"] .ar-live-surface,
+:root[data-ar-theme="light"] .auto-rewrite-library-preview .ar-md-preview-box,
+:root[data-ar-theme="light"] .auto-rewrite-inspector-preview {
+    background: #ffffff !important;
+    color: #1c182b !important;
+    border-color: rgba(99, 68, 223, .25) !important;
+    box-shadow: inset 0 1px 2px rgba(26, 20, 56, .04);
+}
+:root[data-ar-theme="light"] .ar-live-view:hover {
+    background: rgba(99, 68, 223, .055);
+}
+:root[data-ar-theme="light"] .ar-live-view :is(h1, h2, h3, h4, h5, h6, strong) {
+    color: #120f1d;
+}
+:root[data-ar-theme="light"] .ar-live-view blockquote {
+    color: #463f62;
+    border-left-color: #6344df;
+}
+:root[data-ar-theme="light"] .ar-live-view code {
+    background: #f3f0fc;
+    border-color: rgba(99, 68, 223, .22);
+    color: #3d22ab;
+}
+:root[data-ar-theme="light"] .ar-live-view pre.ar-md-codeblock {
+    background: #f3f1fa;
+    color: #1e1930;
+}
+:root[data-ar-theme="light"] .ar-md-macro {
+    background: rgba(99, 68, 223, .11);
+    border-color: rgba(99, 68, 223, .28);
+    color: #3f23ad;
+}
+:root[data-ar-theme="light"] .ar-md-tag {
+    background: rgba(2, 132, 199, .1);
+    border-color: rgba(2, 132, 199, .28);
+    color: #0369a1;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-dialog textarea.ar-live-textarea {
+    background: #f8f6ff !important;
+    color: #1c182b !important;
+    border-color: rgba(99, 68, 223, .45) !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-footer {
+    background: #f3f1fa;
+    border-top-color: rgba(99, 68, 223, .16);
+}
+:root[data-ar-theme="light"] .auto-rewrite-drag-ghost {
+    background: #ffffff !important;
+    color: #1c182b !important;
+    box-shadow: 0 14px 32px rgba(24, 18, 54, .22), 0 0 0 2px rgba(99, 68, 223, .32) !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-library-dialog[data-mobile-view="editor"] .auto-rewrite-library-back {
+    background: rgba(99, 68, 223, .12);
+    border-color: rgba(99, 68, 223, .32);
+    color: #361c9e;
+}
+
+/* 9. Pipeline Draft & Audit Inspector in Daytime Light Theme */
+:root[data-ar-theme="light"] .auto-rewrite-inspector-tabs button[role="tab"][aria-selected="true"] {
+    background: rgba(99, 68, 223, .15);
+    border-color: rgba(99, 68, 223, .5);
+    color: #331b96;
+}
+:root[data-ar-theme="light"] .auto-rewrite-inspector-tabs button[role="tab"] small {
+    background: rgba(46, 38, 86, .08);
+    color: #393252;
+}
+:root[data-ar-theme="light"] .auto-rewrite-inspector-banner {
+    background: rgba(99, 68, 223, .08);
+    border-color: rgba(99, 68, 223, .22);
+    color: #241e38;
+}
+:root[data-ar-theme="light"] .auto-rewrite-inspector-banner[data-tone="ready"] {
+    background: rgba(16, 185, 129, .12);
+    border-color: rgba(16, 185, 129, .4);
+    color: #095932;
+}
+:root[data-ar-theme="light"] .auto-rewrite-inspector-banner[data-tone="warn"] {
+    background: rgba(245, 158, 11, .14);
+    border-color: rgba(217, 119, 6, .42);
+    color: #7c3f00;
+}
+:root[data-ar-theme="light"] textarea.auto-rewrite-inspector-editor {
+    background: #ffffff !important;
+    color: #1c182b !important;
+    border-color: rgba(99, 68, 223, .38) !important;
+}
+:root[data-ar-theme="light"] .auto-rewrite-inspector-footer button.is-primary {
+    background: linear-gradient(135deg, #6b4ce6, #5335cc);
+    border-color: #4a2dc0;
+    color: #ffffff;
+}
+
+/* 10. Streaming audit pill inside chat message in Daytime Light Theme */
+:root[data-ar-theme="light"] #chat > .mes[data-ar-phase="audit"] .mes_text::after {
+    background: rgba(99, 68, 223, .1);
+    border-color: rgba(99, 68, 223, .32);
+    color: #3e23ad;
+}
+

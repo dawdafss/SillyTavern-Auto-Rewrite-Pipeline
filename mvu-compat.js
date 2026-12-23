@@ -1,5 +1,5 @@
 import { getContext } from '../../../extensions.js';
-import { backgroundDelay } from './background-scheduler.js?v=4.4.1';
+import { backgroundDelay } from './background-scheduler.js?v=4.5.0';
 
 // MVU stores a complete state in message.variables[swipe_id], outside swipe_info.
 // Keep only its own fields in the transaction so other scripts retain their data.
