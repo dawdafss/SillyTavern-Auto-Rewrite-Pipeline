@@ -1,5 +1,5 @@
 import { bindingContext, bindingCatalog, composedFeedback, sortedEntries, matchEntry,
-    presetKey, entryId, normalizeEntry, moveEntry, reorderEntry } from './feedback-library.js';
+    presetKey, entryId, normalizeEntry, moveEntry, reorderEntry } from './feedback-library.js?v=4.4.1';
 
 const el = (tag, className, text) => {
     const node = document.createElement(tag);

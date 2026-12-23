@@ -1,13 +1,16 @@
 {
     "display_name": "正文重写 · 流水线预生成版",
     "author": "wujimol (Pipeline Edition)",
-    "version": "4.4.0",
-    "description": "流水线预生成重写 v4.4：彻底根治 DOM 循环刷新卡顿与 TT 内存闪退；新增可自由拖拽的悬浮窗模式、预演草稿字数档位调节与历史缓存自动瘦身。",
+    "version": "4.4.1",
+    "description": "流水线预生成重写 v4.4.1：补齐全新悬浮窗与草稿字数 UI 模块，强制子模块缓存刷新；根治 DOM 循环刷新卡顿与 TT 内存闪退。",
     "homePage": "https://github.com/dawdafss/SillyTavern-Auto-Rewrite-Pipeline",
     "loading_order": 15,
     "requires": [],
     "optional": [],
     "js": "index.js",
     "css": "style.css",
-    "hooks": { "enable": "enable", "disable": "disable" }
+    "hooks": {
+        "enable": "enable",
+        "disable": "disable"
+    }
 }

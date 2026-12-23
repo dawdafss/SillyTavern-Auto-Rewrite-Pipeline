@@ -1,6 +1,6 @@
 import { getContext } from '../../../extensions.js';
 
-export const CURRENT_VERSION = '4.4.0';
+export const CURRENT_VERSION = '4.4.1';
 export const REPO_OWNER = 'dawdafss';
 export const REPO_NAME = 'SillyTavern-Auto-Rewrite-Pipeline';
 export const REPO_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}`;

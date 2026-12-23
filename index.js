@@ -3,15 +3,15 @@ import { getContext } from '../../../extensions.js';
 import { SWIPE_STATE } from '../../../constants.js';
 import { hasPendingFileAttachment } from '../../../chats.js';
 import { getRegexedString, regex_placement } from '../../regex/engine.js';
-import { createRewriteUI } from './ui.js';
-import { createExtensionUpdater } from './updater.js';
-import { createModelRouting } from './model-routing.js';
-import { normalizeEntry, ensureFeedbackLibrary, composedFeedback, rebindCharacter } from './feedback-library.js';
-import { createBackgroundScheduler, disposeBackgroundDelays } from './background-scheduler.js';
-import { mvuBusy, mvuFeedback, prepareMvu, resetMvuFeedback, finishMvu, syncMvuChat, waitMvuWindow } from './mvu-compat.js';
+import { createRewriteUI } from './ui.js?v=4.4.1';
+import { createExtensionUpdater } from './updater.js?v=4.4.1';
+import { createModelRouting } from './model-routing.js?v=4.4.1';
+import { normalizeEntry, ensureFeedbackLibrary, composedFeedback, rebindCharacter } from './feedback-library.js?v=4.4.1';
+import { createBackgroundScheduler, disposeBackgroundDelays } from './background-scheduler.js?v=4.4.1';
+import { mvuBusy, mvuFeedback, prepareMvu, resetMvuFeedback, finishMvu, syncMvuChat, waitMvuWindow } from './mvu-compat.js?v=4.4.1';
 import { canRewriteInplace, prepareInplace, generateInplace, commitInplace, restoreInplace,
-    recoverInplace, ownsInplace, updateInplacePrompts, clearInplacePrompts, getInplaceReply, rememberStoppedInplace } from './inplace-rewrite.js';
-import { REVISION, TEMP, remember, collapse, restore, recover, markStaging, liveReply, showStaging, versionLink, jumpVersion, ownsTail, rememberStoppedFallback } from './revisions.js';
+    recoverInplace, ownsInplace, updateInplacePrompts, clearInplacePrompts, getInplaceReply, rememberStoppedInplace } from './inplace-rewrite.js?v=4.4.1';
+import { REVISION, TEMP, remember, collapse, restore, recover, markStaging, liveReply, showStaging, versionLink, jumpVersion, ownsTail, rememberStoppedFallback } from './revisions.js?v=4.4.1';
 import {
     PIPELINE_KEY, extractPipelineBlocks, stripManualCritiquePreBlocks, hasUnstrippedPipelineTags,
     detectStreamingPhase, buildPipelineDirective, wrapManualRewriteFeedback,
@@ -19,7 +19,7 @@ import {
     syncPipelineSwipe, updateMessageNextDraft, resolvePipelineTurnContext,
     armPipelinePrompt, clearPipelinePrompt, applyPipelineMaxTokens,
     applyLivePipelineDom, keepUnclosedAuditOpen, clearLivePipelineDom, settlePipelineMessage, pruneOldPipelineMetadata,
-} from './pipeline-rewrite.js';
+} from './pipeline-rewrite.js?v=4.4.1';
 
 const KEY = 'rewrite_writer_pipeline';
 const LEGACY_KEY = 'rewrite_writer';

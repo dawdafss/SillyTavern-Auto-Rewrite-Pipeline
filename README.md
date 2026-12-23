@@ -1,4 +1,4 @@
-# SillyTavern Auto Rewrite（正文重写 · 流水线预生成版 v4.4.0）
+# SillyTavern Auto Rewrite（正文重写 · 流水线预生成版 v4.4.1）
 
 基于 [wujimol/SillyTavern-Auto-Rewrite](https://github.com/wujimol/SillyTavern-Auto-Rewrite) 深度二创的**流水线预生成（Speculative Pipelining）**扩展。**无需修改酒馆本体**，官方原版 SillyTavern 与 TauriTavern（TT 酒馆）直接安装即可使用。
 
@@ -14,7 +14,7 @@
    - **修订后的本轮正式正文**（玩家第一时间流式可见，体感仅 1 倍等待时间）；
    - **后台预演下一楼初稿**（在玩家阅读本轮正文期间于后台静默流完，收尾瞬间物理剥离至元数据）。
 
-## v4.4.0 重点特性与优化
+## v4.4.1 重点特性与优化
 
 - **根治 DOM 循环刷新卡顿与 TauriTavern 内存闪退**：
   - 移除 `#chat` 全局 `subtree: true` 监听风暴与虚拟列表滚动抢夺，将高频渲染与配置读取彻底解耦，流式期采用 180ms 节流与 O(1) 指针相位检测，彻底消除回复期间高 CPU / 高内存卡死与 TT 闪退；

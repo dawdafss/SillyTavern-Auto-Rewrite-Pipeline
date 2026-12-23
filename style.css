@@ -2307,6 +2307,11 @@ a.auto-rewrite-update-link.is-zip:hover {
    v4.4.0 — Anti-Bleed High-Opacity Surfaces, Unclosed-Audit Valve & Floating Window
    ========================================================================== */
 
+.auto-rewrite-dialog [hidden],
+.auto-rewrite-entry [hidden] {
+    display: none !important;
+}
+
 /* 1. High-opacity anti-bleed surfaces so custom transparent themes & rich HTML status cards never bleed through */
 .auto-rewrite-dialog {
     background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #222035) 28%, rgba(21, 19, 35, .97)) !important;
