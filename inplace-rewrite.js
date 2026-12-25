@@ -2,8 +2,8 @@ import * as core from '../../../../script.js';
 import { getContext } from '../../../extensions.js';
 import { SWIPE_DIRECTION, SWIPE_SOURCE } from '../../../constants.js';
 import { getRegexedString, regex_placement } from '../../regex/engine.js';
-import { REVISION, keyOf } from './revisions.js?v=4.5.0';
-import { restoreMvu, commitMvu, mergeSwipeVariables, finishMvu, mvuTransaction } from './mvu-compat.js?v=4.5.0';
+import { REVISION, keyOf } from './revisions.js?v=4.6.0';
+import { restoreMvu, commitMvu, mergeSwipeVariables, finishMvu, mvuTransaction } from './mvu-compat.js?v=4.6.0';
 
 const TRANSACTION = 'auto_rewrite_inplace';
 const clone = value => structuredClone(value);

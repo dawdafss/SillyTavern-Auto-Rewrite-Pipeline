@@ -1,4 +1,4 @@
-# SillyTavern Auto Rewrite（正文重写 · 流水线预生成版 v4.5.0）
+# SillyTavern Auto Rewrite（正文重写 · 流水线预生成版 v4.6.0）
 
 基于 [wujimol/SillyTavern-Auto-Rewrite](https://github.com/wujimol/SillyTavern-Auto-Rewrite) 深度二创的**流水线预生成（Speculative Pipelining）**扩展。**无需修改酒馆本体**，官方原版 SillyTavern 与 TauriTavern（TT 酒馆）直接安装即可使用。
 
@@ -14,7 +14,7 @@
    - **修订后的本轮正式正文**（玩家第一时间流式可见，体感仅 1 倍等待时间）；
    - **后台预演下一楼初稿**（在玩家阅读本轮正文期间于后台静默流完，收尾瞬间物理剥离至元数据）。
 
-## v4.5.0 重点特性与优化
+## v4.6.0 重点特性与优化
 
 - **日间明亮 / 夜间深色 / 自动感应三态主题（一键切换）**：
   - 设置弹窗、预演稿检视器、修改意见仓库与悬浮窗顶部均内置 **「☀️ 日间 / 🌙 夜间」** 一键切换按钮，并在配置区支持「夜间深色 / 日间明亮 / 跟随酒馆亮暗」三档模式；

@@ -3,23 +3,23 @@ import { getContext } from '../../../extensions.js';
 import { SWIPE_STATE } from '../../../constants.js';
 import { hasPendingFileAttachment } from '../../../chats.js';
 import { getRegexedString, regex_placement } from '../../regex/engine.js';
-import { createRewriteUI } from './ui.js?v=4.5.0';
-import { createExtensionUpdater } from './updater.js?v=4.5.0';
-import { createModelRouting } from './model-routing.js?v=4.5.0';
-import { normalizeEntry, ensureFeedbackLibrary, composedFeedback, rebindCharacter } from './feedback-library.js?v=4.5.0';
-import { createBackgroundScheduler, disposeBackgroundDelays } from './background-scheduler.js?v=4.5.0';
-import { mvuBusy, mvuFeedback, prepareMvu, resetMvuFeedback, finishMvu, syncMvuChat, waitMvuWindow } from './mvu-compat.js?v=4.5.0';
+import { createRewriteUI } from './ui.js?v=4.6.0';
+import { createExtensionUpdater } from './updater.js?v=4.6.0';
+import { createModelRouting } from './model-routing.js?v=4.6.0';
+import { normalizeEntry, ensureFeedbackLibrary, composedFeedback, rebindCharacter } from './feedback-library.js?v=4.6.0';
+import { createBackgroundScheduler, disposeBackgroundDelays } from './background-scheduler.js?v=4.6.0';
+import { mvuBusy, mvuFeedback, prepareMvu, resetMvuFeedback, finishMvu, syncMvuChat, waitMvuWindow } from './mvu-compat.js?v=4.6.0';
 import { canRewriteInplace, prepareInplace, generateInplace, commitInplace, restoreInplace,
-    recoverInplace, ownsInplace, updateInplacePrompts, clearInplacePrompts, getInplaceReply, rememberStoppedInplace } from './inplace-rewrite.js?v=4.5.0';
-import { REVISION, TEMP, remember, collapse, restore, recover, markStaging, liveReply, showStaging, versionLink, jumpVersion, ownsTail, rememberStoppedFallback } from './revisions.js?v=4.5.0';
+    recoverInplace, ownsInplace, updateInplacePrompts, clearInplacePrompts, getInplaceReply, rememberStoppedInplace } from './inplace-rewrite.js?v=4.6.0';
+import { REVISION, TEMP, remember, collapse, restore, recover, markStaging, liveReply, showStaging, versionLink, jumpVersion, ownsTail, rememberStoppedFallback } from './revisions.js?v=4.6.0';
 import {
     PIPELINE_KEY, extractPipelineBlocks, stripManualCritiquePreBlocks, hasUnstrippedPipelineTags,
     detectStreamingPhase, buildPipelineDirective, wrapManualRewriteFeedback,
-    injectIntoChatCompletionMessages, getPipelineRecord, setPipelineRecord,
+    consumeMainTurnSentinel, injectIntoChatCompletionMessages, getPipelineRecord, setPipelineRecord,
     syncPipelineSwipe, updateMessageNextDraft, resolvePipelineTurnContext,
-    armPipelinePrompt, clearPipelinePrompt, applyPipelineMaxTokens,
+    armPipelineSentinel, armPipelinePrompt, clearPipelinePrompt, applyPipelineMaxTokens,
     applyLivePipelineDom, keepUnclosedAuditOpen, clearLivePipelineDom, settlePipelineMessage, pruneOldPipelineMetadata,
-} from './pipeline-rewrite.js?v=4.5.0';
+} from './pipeline-rewrite.js?v=4.6.0';
 
 const KEY = 'rewrite_writer_pipeline';
 const LEGACY_KEY = 'rewrite_writer';
@@ -1129,11 +1129,14 @@ function startPipelineGeneration(ctx, type) {
     const { turnCtx, quickText, directiveOpts } = buildCurrentDirectiveOptions(ctx, type, key);
 
     // For non-OpenAI (Text Completion) backends, arm IN_CHAT fallback; for Chat Completion,
-    // CHAT_COMPLETION_PROMPT_READY injects right before any assistant prefill for maximum preset compatibility!
+    // arm lightweight MAIN_TURN_SENTINEL so CHAT_COMPLETION_PROMPT_READY ignores generateRaw() sub-requests
+    // (such as st-memory-enhancement Database Plot Progression / Table Fill or TavernHelper scripts)!
+    let sentinelArmed = false;
     if (ctx.mainApi !== 'openai') {
         armPipelinePrompt(ctx, buildPipelineDirective(directiveOpts));
     } else {
         clearPipelinePrompt(ctx);
+        sentinelArmed = armPipelineSentinel(ctx);
     }
 
     const now = Date.now();
@@ -1146,6 +1149,8 @@ function startPipelineGeneration(ctx, type) {
         usedDraftTruncated: turnCtx.prevTruncated,
         expectedIndex: turnCtx.targetAiIndex,
         directiveOpts,
+        sentinelArmed,
+        inRawSubRequest: false,
         promptInjected: ctx.mainApi !== 'openai',
         lastStreamedRawText: '',
         phase: 'waiting',
@@ -1164,14 +1169,14 @@ let lastStreamCheckAt = 0;
 
 function updateLivePipelineProgress(streamText) {
     if (typeof streamText === 'string' && streamText) {
-        if (pipelineJob && !pipelineJob.settled && quietDepth === 0 && !mvuBusy()) {
+        if (pipelineJob && !pipelineJob.settled && !pipelineJob.inRawSubRequest && quietDepth === 0 && !mvuBusy()) {
             pipelineJob.lastStreamedRawText = streamText;
         }
         if (running && running.generating && !mvuBusy()) {
             running.lastStreamedRawText = streamText;
         }
     }
-    if (!pipelineJob || pipelineJob.settled || quietDepth > 0 || mvuBusy()) return;
+    if (!pipelineJob || pipelineJob.settled || pipelineJob.inRawSubRequest || quietDepth > 0 || mvuBusy()) return;
     const now = Date.now();
     if (typeof streamText === 'string' && now - lastStreamCheckAt < 180) return;
     lastStreamCheckAt = now;
@@ -1352,13 +1357,23 @@ export function enable() {
         ui?.sync(); ui?.refresh();
     });
 
-    // Penetrate bottom preset restrictions & preserve assistant prefill on Chat Completion!
+    // Penetrate bottom preset restrictions & preserve assistant prefill on Chat Completion,
+    // while strictly skipping generateRaw() plugin sub-requests (Database Plot Progression, Table Fill, TavernHelper)!
     const promptReadyEvent = events.CHAT_COMPLETION_PROMPT_READY || 'chat_completion_prompt_ready';
     subscribe(promptReadyEvent, eventData => {
         if (!eventData || eventData.dryRun || quietDepth > 0 || mvuBusy() || running) return;
         if (!pipelineJob || pipelineJob.settled) return;
         const ctx = getContext();
         if (chatKey(ctx) !== pipelineJob.key || !Array.isArray(eventData.chat)) return;
+
+        if (pipelineJob.sentinelArmed && !consumeMainTurnSentinel(eventData.chat)) {
+            // Absence of main-turn sentinel proves this is an isolated generateRaw() sub-request!
+            pipelineJob.inRawSubRequest = true;
+            return;
+        }
+        pipelineJob.inRawSubRequest = false;
+        clearPipelinePrompt(ctx);
+
         // Refresh turn context right before prompt finalization so any pre-generation database/helper changes are respected
         const { turnCtx, directiveOpts } = buildCurrentDirectiveOptions(ctx, pipelineJob.type, pipelineJob.key);
         pipelineJob.coldStart = !turnCtx.hasPredictedDraft;
@@ -1374,8 +1389,14 @@ export function enable() {
         subscribe(events.CHAT_COMPLETION_SETTINGS_READY, data => {
             if (quietDepth > 0 || mvuBusy() || running) return;
             if (pipelineJob && !pipelineJob.settled) {
+                if (pipelineJob.inRawSubRequest) return;
                 // Fallback injection if an older SillyTavern version lacked CHAT_COMPLETION_PROMPT_READY
                 if (!pipelineJob.promptInjected && Array.isArray(data?.messages)) {
+                    if (pipelineJob.sentinelArmed && !consumeMainTurnSentinel(data.messages)) {
+                        pipelineJob.inRawSubRequest = true;
+                        return;
+                    }
+                    clearPipelinePrompt(getContext());
                     injectIntoChatCompletionMessages(data.messages, pipelineJob.directiveOpts);
                     pipelineJob.promptInjected = true;
                 }
@@ -1452,11 +1473,18 @@ export function enable() {
         ui?.refresh();
     });
     subscribe(events.MESSAGE_RECEIVED, (id, type) => {
-        if (type === 'quiet' || quietDepth > 0 || mvuBusy()) return;
+        if (type === 'quiet' || mvuBusy()) return;
         if (pipelineJob && !pipelineJob.settled && type !== 'first_message') {
-            finishActivePipeline({ messageIndex: Number(id), stopped: false });
-            return;
+            const numericId = Number(id);
+            const targetMsg = getContext().chat?.[numericId];
+            if (targetMsg && !targetMsg.is_user && !targetMsg.is_system) {
+                quietDepth = 0;
+                pipelineJob.inRawSubRequest = false;
+                finishActivePipeline({ messageIndex: numericId, stopped: false });
+                return;
+            }
         }
+        if (quietDepth > 0) return;
         const ctx = getContext();
         const receivedMsg = ctx.chat[Number(id)];
         if (!running && receivedMsg && !receivedMsg.is_user && !receivedMsg.is_system && hasUnstrippedPipelineTags(receivedMsg.mes)) {
@@ -1484,8 +1512,13 @@ export function enable() {
     subscribe(events.GENERATION_ENDED, () => {
         if (quietDepth > 0) {
             quietDepth = Math.max(0, quietDepth - 1);
-            if (quietDepth === 0 && pipelineJob && !pipelineJob.settled && getContext().mainApi !== 'openai') {
-                armPipelinePrompt(getContext(), buildPipelineDirective(pipelineJob.directiveOpts));
+            if (quietDepth === 0 && pipelineJob && !pipelineJob.settled) {
+                const ctxNow = getContext();
+                if (ctxNow.mainApi === 'openai') {
+                    if (!pipelineJob.promptInjected) pipelineJob.sentinelArmed = armPipelineSentinel(ctxNow);
+                } else {
+                    armPipelinePrompt(ctxNow, buildPipelineDirective(pipelineJob.directiveOpts));
+                }
             }
             return;
         }

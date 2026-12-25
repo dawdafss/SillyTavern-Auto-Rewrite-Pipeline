@@ -1,4 +1,4 @@
-import { createFeedbackLibraryUI, renderMarkdown } from './feedback-library-ui.js?v=4.5.0';
+import { createFeedbackLibraryUI, renderMarkdown } from './feedback-library-ui.js?v=4.6.0';
 
 function duration(ms) {
     const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -307,10 +307,11 @@ const DRAFT_WORDS_OPTIONS = [
 const MAX_TOKENS_OPTIONS = [
     { value: '0', label: '跟随酒馆当前预设（不额外调整）', tag: '' },
     { value: '4096', label: '最低保障 4096 Tokens', tag: '基础' },
-    { value: '6144', label: '最低保障 6144 Tokens', tag: '推荐' },
-    { value: '8192', label: '最低保障 8192 Tokens', tag: '长文' },
-    { value: '12288', label: '最低保障 12288 Tokens', tag: '超长' },
+    { value: '6144', label: '最低保障 6144 Tokens（DeepSeek 适用）', tag: '推荐', sub: 'Gemini / Claude 高思考模型会自动抬升至 12288 防思考占满' },
+    { value: '8192', label: '最低保障 8192 Tokens（长文 / DeepSeek 上限）', tag: '长文' },
+    { value: '12288', label: '最低保障 12288 Tokens（高思考模型起步）', tag: '超长' },
     { value: '16384', label: '最低保障 16384 Tokens', tag: '极长' },
+    { value: '24576', label: '最低保障 24576 Tokens（Gemini / Claude 深度思考）', tag: '思考专用' },
 ];
 
 export function createRewriteUI({
@@ -439,7 +440,7 @@ export function createRewriteUI({
                     <div class="auto-rewrite-update-text">
                         <div class="auto-rewrite-update-title">
                             <b data-update-headline>正文重写 · 流水线版</b>
-                            <span class="auto-rewrite-version-pill" data-version-pill>v4.5.0</span>
+                            <span class="auto-rewrite-version-pill" data-version-pill>v4.6.0</span>
                             <span class="auto-rewrite-update-new-pill" data-remote-pill hidden></span>
                         </div>
                         <small data-update-message>正在检查版本状态…</small>
@@ -656,7 +657,7 @@ export function createRewriteUI({
         if (disposed) return;
         applyThemeToRoot();
         const settings = getSettings();
-        const upd = getUpdateState?.() ?? { currentVersion: '4.5.0', status: 'idle', hasUpdate: false, message: '' };
+        const upd = getUpdateState?.() ?? { currentVersion: '4.6.0', status: 'idle', hasUpdate: false, message: '' };
         const isPipeline = settings.mode === 'pipeline';
 
         if (settingsEntry) {
@@ -1020,7 +1021,7 @@ export function createRewriteUI({
         dialog.setAttribute('aria-label', '正文重写设置');
         const heading = document.createElement('div');
         heading.className = 'auto-rewrite-dialog-heading';
-        heading.innerHTML = '<div><small>PIPELINE &amp; REWRITE</small><h3 class="auto-rewrite-heading-row"><span>正文重写设置</span><span class="auto-rewrite-version-pill" data-dialog-version>v4.5.0</span></h3></div><div class="auto-rewrite-dialog-head-actions"><button type="button" class="auto-rewrite-theme-btn" data-theme-toggle aria-label="切换日夜主题"><i class="fa-solid fa-sun" aria-hidden="true"></i><span data-theme-toggle-label>日间</span></button><button type="button" class="auto-rewrite-icon-button" data-close-settings aria-label="关闭设置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>';
+        heading.innerHTML = '<div><small>PIPELINE &amp; REWRITE</small><h3 class="auto-rewrite-heading-row"><span>正文重写设置</span><span class="auto-rewrite-version-pill" data-dialog-version>v4.6.0</span></h3></div><div class="auto-rewrite-dialog-head-actions"><button type="button" class="auto-rewrite-theme-btn" data-theme-toggle aria-label="切换日夜主题"><i class="fa-solid fa-sun" aria-hidden="true"></i><span data-theme-toggle-label>日间</span></button><button type="button" class="auto-rewrite-icon-button" data-close-settings aria-label="关闭设置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>';
         const form = controls();
         const activeDialog = dialog;
         let backdropPressed = false;
@@ -1386,7 +1387,7 @@ export function createRewriteUI({
         if (gearBtn) {
             gearBtn.title = updNow?.hasUpdate
                 ? `重写设置（v${updNow.currentVersion} → 发现新版本，点击打开一键更新）`
-                : `重写设置（当前版本 v${updNow?.currentVersion || '4.5.0'}）`;
+                : `重写设置（当前版本 v${updNow?.currentVersion || '4.6.0'}）`;
         }
 
         const autoToggle = surface.querySelector('[data-auto]');
@@ -1528,7 +1529,7 @@ export function createRewriteUI({
             settingsEntry = document.createElement('div');
             settingsEntry.id = 'auto-rewrite-settings-entry';
             settingsEntry.className = 'extension_container auto-rewrite-entry';
-            settingsEntry.innerHTML = '<span class="auto-rewrite-entry-icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><span class="auto-rewrite-entry-title">正文重写 · 流水线 <small class="auto-rewrite-entry-ver" data-entry-version>v4.5.0</small></span><button type="button" class="menu_button auto-rewrite-entry-button" aria-label="打开正文重写设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="auto-rewrite-settings-dialog"><span class="auto-rewrite-entry-upd" data-entry-update-dot hidden>有更新</span><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>设置</span></button>';
+            settingsEntry.innerHTML = '<span class="auto-rewrite-entry-icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><span class="auto-rewrite-entry-title">正文重写 · 流水线 <small class="auto-rewrite-entry-ver" data-entry-version>v4.6.0</small></span><button type="button" class="menu_button auto-rewrite-entry-button" aria-label="打开正文重写设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="auto-rewrite-settings-dialog"><span class="auto-rewrite-entry-upd" data-entry-update-dot hidden>有更新</span><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>设置</span></button>';
             settingsEntry.querySelector('button').addEventListener('click', openSettings);
             settingsTarget.append(settingsEntry);
         }

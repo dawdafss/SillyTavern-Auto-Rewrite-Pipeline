@@ -1,8 +1,8 @@
 {
     "display_name": "正文重写 · 流水线预生成版",
     "author": "wujimol (Pipeline Edition)",
-    "version": "4.5.0",
-    "description": "流水线预生成重写 v4.5.0：新增可一键切换的「日间明亮 / 夜间深色 / 自动跟随」主题配色并全面提升字体对比度；支持自由拖动悬浮窗、草稿字数调节与 TT 零卡顿优化。",
+    "version": "4.6.0",
+    "description": "流水线预生成重写 v4.6.0：彻底修复双马尾等思维链预设“流式有正文、结束后只剩残缺思维链”吞正文问题；新增高思考模型防超时/防占满自适应与数据库剧情推进哨兵级隔离；支持日间主题与悬浮窗。",
     "homePage": "https://github.com/dawdafss/SillyTavern-Auto-Rewrite-Pipeline",
     "loading_order": 15,
     "requires": [],
